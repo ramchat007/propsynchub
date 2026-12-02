@@ -1,6 +1,6 @@
 import React from 'react';
 import { requireAdminAuth } from '@/lib/auth/admin-guard';
-import { getResortActivities, getActivityBookings } from '@/app/actions/activities';
+import { getAllResortActivitiesForAdmin, getActivityBookings } from '@/app/actions/activities';
 import ActivitiesAdminClient from '@/components/admin/ActivitiesAdminClient';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +9,7 @@ export default async function ActivitiesPage() {
   const auth = await requireAdminAuth('/activities');
 
   const [actRes, bookRes] = await Promise.all([
-    getResortActivities(auth.tenantId!),
+    getAllResortActivitiesForAdmin(auth.tenantId!),
     getActivityBookings(auth.tenantId!),
   ]);
 
