@@ -1,5 +1,6 @@
 import React, { Suspense } from 'react';
 import { notFound } from 'next/navigation';
+import { unstable_cache } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase';
 import { resolveTenantFromParam } from '@/lib/tenant-resolver';
 import ResortShowcaseClient from '@/components/public/ResortShowcaseClient';
@@ -8,6 +9,28 @@ import { getResortActivities } from '@/app/actions/activities';
 import { getResortReviews } from '@/app/actions/reviews';
 
 export const dynamic = 'force-dynamic';
+
+const getCachedShowcaseData = (tenantId: string) =>
+  unstable_cache(
+    async () => {
+      const adminDb = createAdminClient();
+      const [roomsRes, catRes, actRes, revRes] = await Promise.all([
+        adminDb.from('rooms').select('*').eq('tenant_id', tenantId).order('created_at', { ascending: false }),
+        adminDb.from('room_categories').select('*').eq('tenant_id', tenantId),
+        getResortActivities(tenantId),
+        getResortReviews(tenantId, false),
+      ]);
+
+      return {
+        rooms: (roomsRes.data as unknown as Room[]) || [],
+        categories: (catRes.data as unknown as RoomCategory[]) || [],
+        activities: actRes.success && actRes.data ? actRes.data : [],
+        reviews: revRes.success && revRes.data ? revRes.data : [],
+      };
+    },
+    ['resort-showcase', tenantId],
+    { revalidate: 60, tags: [`showcase:${tenantId}`] }
+  )();
 
 interface TenantPageProps {
   params: Promise<{
@@ -19,8 +42,6 @@ export default async function TenantHomePage({ params }: TenantPageProps) {
   const { tenantId } = await params;
   const decodedTenantParam = decodeURIComponent(tenantId);
 
-  const adminDb = createAdminClient();
-
   // 1. Resolve Tenant securely with strict isolation
   const tenant = await resolveTenantFromParam(decodedTenantParam);
 
@@ -28,18 +49,8 @@ export default async function TenantHomePage({ params }: TenantPageProps) {
     notFound();
   }
 
-  // 2. Fetch Rooms, Categories, Activities, and Reviews in parallel
-  const [roomsRes, catRes, actRes, revRes] = await Promise.all([
-    adminDb.from('rooms').select('*').eq('tenant_id', tenant.id).order('created_at', { ascending: false }),
-    adminDb.from('room_categories').select('*').eq('tenant_id', tenant.id),
-    getResortActivities(tenant.id),
-    getResortReviews(tenant.id, false),
-  ]);
-
-  const rooms: Room[] = (roomsRes.data as unknown as Room[]) || [];
-  const categories: RoomCategory[] = (catRes.data as unknown as RoomCategory[]) || [];
-  const activities = actRes.success && actRes.data ? actRes.data : [];
-  const reviews = revRes.success && revRes.data ? revRes.data : [];
+  // 2. Fetch Rooms, Categories, Activities, and Reviews from 60s cache
+  const { rooms, categories, activities, reviews } = await getCachedShowcaseData(tenant.id);
 
   return (
     <Suspense

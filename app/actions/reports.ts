@@ -241,35 +241,35 @@ export async function exportGstr1AccountingSupportData(
     const filterStart = startDate ? new Date(startDate).toISOString() : defaultStart.toISOString();
     const filterEnd = endDate ? new Date(endDate).toISOString() : new Date().toISOString();
 
-    // 1. Fetch Bookings
-    const bookingsQuery = adminDb
-      .from('bookings')
-      .select('*')
-      .eq('tenant_id', tenantId)
-      .gte('created_at', filterStart)
-      .lte('created_at', filterEnd);
+    // 1-3. Fetch Bookings, Restaurant Orders, and Activity Bookings in parallel with explicit projections
+    const [bookingsRes, ordersRes, activitiesRes] = await Promise.all([
+      adminDb
+        .from('bookings')
+        .select('id, tenant_id, guest_name, guest_gstin, company_name, billing_address, check_in_date, check_out_date, booking_status, total_amount_inr, meal_plan_charge_inr, created_at')
+        .eq('tenant_id', tenantId)
+        .gte('created_at', filterStart)
+        .lte('created_at', filterEnd)
+        .limit(2000),
+      adminDb
+        .from('restaurant_orders')
+        .select('id, tenant_id, order_number, subtotal_inr, tax_inr, total_inr, status, created_at')
+        .eq('tenant_id', tenantId)
+        .gte('created_at', filterStart)
+        .lte('created_at', filterEnd)
+        .limit(2000),
+      adminDb
+        .from('activity_bookings')
+        .select('id, tenant_id, total_amount_inr, status, created_at')
+        .eq('tenant_id', tenantId)
+        .gte('created_at', filterStart)
+        .lte('created_at', filterEnd)
+        .limit(2000),
+    ]);
 
-    const { data: rawBookings, error: bError } = await bookingsQuery;
-    if (bError) throw bError;
-    const bookings = (rawBookings as unknown as Booking[]) || [];
-
-    // 2. Fetch Restaurant Orders
-    const { data: rawOrders } = await adminDb
-      .from('restaurant_orders')
-      .select('*')
-      .eq('tenant_id', tenantId)
-      .gte('created_at', filterStart)
-      .lte('created_at', filterEnd);
-    const orders = (rawOrders as unknown as RestaurantOrder[]) || [];
-
-    // 3. Fetch Activity Bookings
-    const { data: rawActivities } = await adminDb
-      .from('activity_bookings')
-      .select('*')
-      .eq('tenant_id', tenantId)
-      .gte('created_at', filterStart)
-      .lte('created_at', filterEnd);
-    const activities = (rawActivities as unknown as ActivityBooking[]) || [];
+    if (bookingsRes.error) throw bookingsRes.error;
+    const bookings = (bookingsRes.data as unknown as Booking[]) || [];
+    const orders = (ordersRes.data as unknown as RestaurantOrder[]) || [];
+    const activities = (activitiesRes.data as unknown as ActivityBooking[]) || [];
 
     // Tax Schedules
     const customSchedules = Array.isArray(settings.tax_schedules) && settings.tax_schedules.length > 0
@@ -643,24 +643,30 @@ export async function exportSalesRegisterCsv(
     const filterStart = startDate ? new Date(startDate).toISOString() : defaultStart.toISOString();
     const filterEnd = endDate ? new Date(endDate).toISOString() : new Date().toISOString();
 
-    // 1. Fetch bookings
+    // 1. Fetch bookings (bounded + explicit projection)
     const { data: rawBookings, error: bError } = await adminDb
       .from('bookings')
-      .select('*')
+      .select('id, tenant_id, guest_name, guest_gstin, company_name, check_in_date, check_out_date, booking_status, payment_status, total_amount_inr, paid_amount_inr, balance_amount_inr, created_at')
       .eq('tenant_id', tenantId)
       .gte('created_at', filterStart)
       .lte('created_at', filterEnd)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(2000);
 
     if (bError) throw bError;
     const bookings = (rawBookings as unknown as Booking[]) || [];
 
-    // 2. Fetch Incidentals
-    const { data: rawIncidentals } = await adminDb
-      .from('incidental_charges')
-      .select('*')
-      .eq('tenant_id', tenantId);
-    const incidentals = (rawIncidentals as unknown as IncidentalCharge[]) || [];
+    // 2. Fetch Incidentals scoped strictly to the fetched bookings
+    const bookingIds = bookings.map((b) => b.id);
+    let incidentals: IncidentalCharge[] = [];
+    if (bookingIds.length > 0) {
+      const { data: rawIncidentals } = await adminDb
+        .from('incidental_charges')
+        .select('id, booking_id, amount_inr, quantity')
+        .eq('tenant_id', tenantId)
+        .in('booking_id', bookingIds);
+      incidentals = (rawIncidentals as unknown as IncidentalCharge[]) || [];
+    }
 
     // Group incidentals by booking ID
     const incidentalsByBooking = new Map<string, IncidentalCharge[]>();

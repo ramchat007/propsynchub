@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
@@ -29,7 +30,7 @@ export interface AuthenticatedAdminContext {
  * - Superadmin access is strictly limited to provisioned PLATFORM_SUPERADMIN_EMAILS
  * - Never falls back to a random tenant for unknown users.
  */
-export async function getAuthenticatedAdminContext(): Promise<AuthenticatedAdminContext> {
+export const getAuthenticatedAdminContext = cache(async (): Promise<AuthenticatedAdminContext> => {
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
@@ -232,58 +233,46 @@ export async function getAuthenticatedAdminContext(): Promise<AuthenticatedAdmin
     tenantId: staffTenant.id,
     tenant: staffTenant as unknown as Tenant,
   };
-}
+});
 
 /**
  * Retrieves all resorts the authenticated user is authorized to manage.
  * Used for multi-resort selector in header/sidebar.
  */
-export async function getAuthorizedResorts(): Promise<Tenant[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return [];
+export const getAuthorizedResorts = cache(async (): Promise<Tenant[]> => {
+  const auth = await getAuthenticatedAdminContext();
+  if (!auth.user) return [];
 
   const adminDb = createAdminClient();
-  const email = (user.email || '').toLowerCase().trim();
+  const email = (auth.user.email || '').toLowerCase().trim();
 
-  // Superadmins can access all active resorts
+  // Superadmins can access all active resorts (lightweight projection for switcher)
   if (PLATFORM_SUPERADMIN_EMAILS.includes(email)) {
     const { data: allTenants } = await adminDb
       .from('tenants')
-      .select('*')
+      .select('id, name, subdomain, custom_domain, is_active')
       .eq('is_active', true)
       .order('name');
     return (allTenants || []) as unknown as Tenant[];
   }
 
-  // Check profiles table
-  const { data: profile } = await adminDb
-    .from('profiles')
-    .select('tenant_id, role')
-    .eq('id', user.id)
-    .maybeSingle();
+  // Reuse already-resolved tenant from getAuthenticatedAdminContext when authorized
+  if (auth.authorized && auth.tenant) {
+    return [auth.tenant];
+  }
 
-  if (!profile || profile.role === 'guest' || !profile.tenant_id) {
-    // Also check if listed in tenant settings.admin_emails or contact_email
+  // Fallback for users with contact_email match
+  if (email) {
     const { data: contactTenants } = await adminDb
       .from('tenants')
-      .select('*')
+      .select('id, name, subdomain, custom_domain, is_active')
       .ilike('contact_email', email)
       .eq('is_active', true);
     return (contactTenants || []) as unknown as Tenant[];
   }
 
-  const { data: assignedTenant } = await adminDb
-    .from('tenants')
-    .select('*')
-    .eq('id', profile.tenant_id)
-    .eq('is_active', true);
-
-  return (assignedTenant || []) as unknown as Tenant[];
-}
+  return [];
+});
 
 /**
  * Server Component Helper: Enforces admin access or redirects to login

@@ -1,3 +1,5 @@
+import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase';
 import { Tenant } from '@/types';
 import { PRIMARY_DEMO_TENANT_ID } from '@/lib/constants';
@@ -34,16 +36,8 @@ export const DEFAULT_DEMO_TENANT: Tenant = {
  * - Only returns an active, valid tenant record.
  * - Local dev fallback is permitted ONLY for the designated 'raigad-tropical' demo slug.
  */
-export async function resolveTenantFromParam(
-  param: string
-): Promise<Tenant | null> {
-  if (!param || typeof param !== 'string') {
-    return null;
-  }
-
-  const cleanParam = decodeURIComponent(param).trim().toLowerCase();
+async function fetchTenantByParamUncached(cleanParam: string): Promise<Tenant | null> {
   const adminDb = createAdminClient();
-
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanParam);
 
   try {
@@ -90,3 +84,25 @@ export async function resolveTenantFromParam(
     return null;
   }
 }
+
+/**
+ * Resolves a resort tenant by UUID, subdomain slug, or custom domain name.
+ * Cached per-request with React cache() and across requests with unstable_cache (120s TTL)
+ * to avoid repeated Postgres lookups on public traffic.
+ */
+export const resolveTenantFromParam = cache(async (
+  param: string
+): Promise<Tenant | null> => {
+  if (!param || typeof param !== 'string') {
+    return null;
+  }
+
+  const cleanParam = decodeURIComponent(param).trim().toLowerCase();
+  const cachedLookup = unstable_cache(
+    () => fetchTenantByParamUncached(cleanParam),
+    ['tenant-resolver', cleanParam],
+    { revalidate: 120, tags: [`tenant:${cleanParam}`] }
+  );
+
+  return cachedLookup();
+});

@@ -2,6 +2,10 @@
   command = "npm run build"
   publish = ".next"
 
+[functions]
+  # Align serverless execution with India/APAC Supabase region (use "ap-southeast-1" if Supabase is Singapore)
+  region = "ap-south-1"
+
 [build.environment]
   SECRETS_SCAN_ENABLED = "false"
   SECRETS_SCAN_OMIT_PATHS = ".netlify,.next,cache,.env.example"

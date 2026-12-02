@@ -31,40 +31,45 @@ export async function getHousekeepingTasks(
   try {
     const adminDb = createAdminClient();
 
-    // 1. Fetch physical rooms
-    const { data: rawRooms, error: roomsError } = await adminDb
-      .from('rooms')
-      .select('*')
-      .eq('tenant_id', tenantId)
-      .order('name', { ascending: true });
+    // 1-4. Fetch rooms, categories, open maintenance tickets, and housekeeping tasks in parallel
+    const [roomsRes, catRes, maintRes, tasksRes] = await Promise.all([
+      adminDb
+        .from('rooms')
+        .select('id, tenant_id, category_id, name, room_number, room_type, floor, wing, status, housekeeping_status')
+        .eq('tenant_id', tenantId)
+        .order('name', { ascending: true }),
+      adminDb
+        .from('room_categories')
+        .select('id, name')
+        .eq('tenant_id', tenantId),
+      adminDb
+        .from('maintenance_tickets')
+        .select('id, tenant_id, room_id, title, description, category, severity, status, reported_by_name, assigned_to_name, created_at')
+        .eq('tenant_id', tenantId)
+        .in('status', ['open', 'in_progress'])
+        .limit(500),
+      adminDb
+        .from('housekeeping_tasks')
+        .select('id, tenant_id, room_id, status, priority, assigned_staff_id, assigned_staff_name, assigned_at, cleaning_started_at, cleaning_completed_at, turnaround_minutes, inspected_by_user_id, inspected_by_name, inspected_at, inspection_status, rejection_reason, notes, updated_at')
+        .eq('tenant_id', tenantId)
+        .limit(500),
+    ]);
 
-    if (roomsError) {
-      return { success: false, error: 'Failed to fetch rooms: ' + roomsError.message };
+    if (roomsRes.error) {
+      return { success: false, error: 'Failed to fetch rooms: ' + roomsRes.error.message };
     }
 
-    const rooms = (rawRooms as unknown as Room[]) || [];
+    const rooms = (roomsRes.data as unknown as Room[]) || [];
 
-    // 2. Fetch categories for category name reference
-    const { data: rawCategories } = await adminDb
-      .from('room_categories')
-      .select('id, name')
-      .eq('tenant_id', tenantId);
-
-    const categories = (rawCategories as unknown as RoomCategory[]) || [];
+    const categories = (catRes.data as unknown as RoomCategory[]) || [];
     const catMap = new Map<string, string>();
     categories.forEach((c) => catMap.set(c.id, c.name));
 
-    // 3. Fetch active maintenance tickets
     let openMaintenanceTickets: MaintenanceTicket[] = [];
-    try {
-      const { data: rawMaint } = await adminDb
-        .from('maintenance_tickets')
-        .select('*')
-        .eq('tenant_id', tenantId)
-        .in('status', ['open', 'in_progress']);
-      if (rawMaint) openMaintenanceTickets = rawMaint as unknown as MaintenanceTicket[];
-    } catch {
-      // Fallback to settings
+    if (!maintRes.error && maintRes.data) {
+      openMaintenanceTickets = maintRes.data as unknown as MaintenanceTicket[];
+    } else if (maintRes.error) {
+      // Fallback to settings if maintenance_tickets table is unavailable
       const { data: tenant } = await adminDb
         .from('tenants')
         .select('settings')
@@ -80,19 +85,9 @@ export async function getHousekeepingTasks(
       if (t.room_id) maintenanceMap.set(t.room_id, t);
     });
 
-    // 4. Try fetching from housekeeping_tasks table
     const dbTaskMap = new Map<string, HousekeepingTask>();
-    try {
-      const { data: rawTasks } = await adminDb
-        .from('housekeeping_tasks')
-        .select('*')
-        .eq('tenant_id', tenantId);
-
-      if (rawTasks) {
-        (rawTasks as unknown as HousekeepingTask[]).forEach((t) => dbTaskMap.set(t.room_id, t));
-      }
-    } catch {
-      // Table may not exist yet; handled via fallback below
+    if (!tasksRes.error && tasksRes.data) {
+      (tasksRes.data as unknown as HousekeepingTask[]).forEach((t) => dbTaskMap.set(t.room_id, t));
     }
 
     // 5. Fetch fallback tasks in tenant settings
