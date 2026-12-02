@@ -415,68 +415,6 @@ export default function ResortTeamClient({
         </div>
       </div>
 
-      {/* 4. Role Permissions Reference Card */}
-      <div className="rounded-3xl border border-stone-200 bg-stone-50/60 p-6 dark:border-neutral-800 dark:bg-neutral-900/40">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
-          Role Access Matrix Reference
-        </h3>
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-2xl border border-emerald-200/80 bg-white p-4.5 dark:border-emerald-900/40 dark:bg-neutral-900">
-            <div className="flex items-center gap-2">
-              <span className="text-lg">🛡️</span>
-              <h4 className="text-sm font-bold text-neutral-900 dark:text-white">Resort Administrator (`tenant_admin`)</h4>
-            </div>
-            <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-              Designed for Property Owners, General Managers, and Partners.
-            </p>
-            <ul className="mt-3 space-y-1.5 text-xs text-stone-700 dark:text-stone-300">
-              <li className="flex items-center gap-2">
-                <span className="text-emerald-600">✓</span> Full reservation management &amp; manual folio adjustments
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="text-emerald-600">✓</span> Room pricing, seasonal multiplier, &amp; inventory control
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="text-emerald-600">✓</span> Payment Gateway credentials (Razorpay API keys)
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="text-emerald-600">✓</span> Resort Website CMS &amp; media gallery management
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="text-emerald-600">✓</span> Team access, staff invitations, and role management
-              </li>
-            </ul>
-          </div>
-
-          <div className="rounded-2xl border border-sky-200/80 bg-white p-4.5 dark:border-sky-900/40 dark:bg-neutral-900">
-            <div className="flex items-center gap-2">
-              <span className="text-lg">🔑</span>
-              <h4 className="text-sm font-bold text-neutral-900 dark:text-white">Front Desk Staff (`staff`)</h4>
-            </div>
-            <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-              Designed for Receptionists, Front Office, and Housekeeping Leads.
-            </p>
-            <ul className="mt-3 space-y-1.5 text-xs text-stone-700 dark:text-stone-300">
-              <li className="flex items-center gap-2">
-                <span className="text-emerald-600">✓</span> View &amp; manage daily reservations and guest folios
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="text-emerald-600">✓</span> Execute Guest Check-In &amp; Check-Out workflows
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="text-emerald-600">✓</span> Occupancy Calendar &amp; physical unit assignments
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="text-rose-500 font-bold">✕</span> Blocked from Payment Gateway keys (`/settings`)
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="text-rose-500 font-bold">✕</span> Blocked from Website CMS &amp; Team Management
-              </li>
-            </ul>
-          </div>
-        </div>
-      </div>
-
       {/* 5. INVITE TEAM MEMBER MODAL */}
       {isInviteModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in overflow-y-auto">

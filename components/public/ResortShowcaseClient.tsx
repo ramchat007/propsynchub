@@ -349,7 +349,7 @@ export default function ResortShowcaseClient({
       {/* =================================================================== */}
       {/* 3. VILLAS & ROOMS SHOWCASE */}
       {/* =================================================================== */}
-      <section id="villas" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+      <section id="villas" className="scroll-mt-20 mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
         <div className="text-center">
           <span
             style={{ color: primaryColor }}
@@ -454,7 +454,7 @@ export default function ResortShowcaseClient({
       {/* =================================================================== */}
       <section
         id="amenities"
-        className="border-y border-stone-200/80 bg-stone-100/70 py-20 dark:border-neutral-800 dark:bg-neutral-900/50"
+        className="scroll-mt-20 border-y border-stone-200/80 bg-stone-100/70 py-20 dark:border-neutral-800 dark:bg-neutral-900/50"
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="text-center">
@@ -496,7 +496,7 @@ export default function ResortShowcaseClient({
       {/* =================================================================== */}
       {/* 5. INTERACTIVE PHOTO GALLERY */}
       {/* =================================================================== */}
-      <section id="gallery" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+      <section id="gallery" className="scroll-mt-20 mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
         <div className="flex flex-col items-center justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <span
@@ -587,7 +587,7 @@ export default function ResortShowcaseClient({
       {/* EXPERIENCES & RESORT ACTIVITIES */}
       {/* =================================================================== */}
       {activities.length > 0 && (
-        <section id="experiences" className="border-t border-stone-200/80 bg-stone-100/60 py-20 dark:border-neutral-800 dark:bg-neutral-900/40">
+        <section id="experiences" className="scroll-mt-20 border-t border-stone-200/80 bg-stone-100/60 py-20 dark:border-neutral-800 dark:bg-neutral-900/40">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="text-center">
               <span style={{ color: primaryColor }} className="text-xs font-bold tracking-widest uppercase">
@@ -636,7 +636,7 @@ export default function ResortShowcaseClient({
       {/* VERIFIED GUEST REVIEWS */}
       {/* =================================================================== */}
       {reviews.length > 0 && (
-        <section id="reviews" className="border-t border-stone-200/80 bg-white py-20 dark:border-neutral-800 dark:bg-neutral-900">
+        <section id="reviews" className="scroll-mt-20 border-t border-stone-200/80 bg-white py-20 dark:border-neutral-800 dark:bg-neutral-900">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="text-center">
               <span style={{ color: primaryColor }} className="text-xs font-bold tracking-widest uppercase">
@@ -679,7 +679,7 @@ export default function ResortShowcaseClient({
       {/* =================================================================== */}
       {/* 6. LOCATION, MAP & DIRECT WHATSAPP CONTACT */}
       {/* =================================================================== */}
-      <section id="contact" className="border-t border-stone-200/80 bg-white py-20 dark:border-neutral-800 dark:bg-neutral-900">
+      <section id="contact" className="scroll-mt-20 border-t border-stone-200/80 bg-white py-20 dark:border-neutral-800 dark:bg-neutral-900">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:items-center">
             {/* Contact details */}

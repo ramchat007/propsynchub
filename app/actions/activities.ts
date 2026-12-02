@@ -1,7 +1,8 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase';
+import { getAuthenticatedAdminContext } from '@/lib/auth/admin-guard';
 import { ResortActivity, ActivityBooking } from '@/types';
 import { addIncidentalCharge } from './ledger';
 
@@ -91,9 +92,9 @@ export async function getResortActivities(
       .single();
 
     const settings = (tenant?.settings as Record<string, unknown>) || {};
-    const existing = (settings.activities as ResortActivity[]) || [];
+    const existing = settings.activities as ResortActivity[] | undefined;
 
-    if (existing && existing.length > 0) {
+    if (Array.isArray(existing) && (existing.length > 0 || settings.activities_initialized === true)) {
       return { success: true, data: existing.filter((a) => a.is_active !== false) };
     }
 
@@ -355,6 +356,230 @@ export async function updateActivityBookingStatus(
     return { success: true, message: `Activity booking marked as ${status}.` };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to update activity booking.';
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * 5. ADMIN: GET ALL RESORT ACTIVITIES (INCLUDING INACTIVE) FOR WEBSITE CMS
+ */
+export async function getAllResortActivitiesForAdmin(
+  tenantId: string
+): Promise<ActivityActionResponse<ResortActivity[]>> {
+  try {
+    const adminDb = createAdminClient();
+
+    const { data: dbActivities, error: dbError } = await adminDb
+      .from('activities')
+      .select('*')
+      .eq('tenant_id', tenantId)
+      .order('created_at', { ascending: true });
+
+    if (!dbError && dbActivities && dbActivities.length > 0) {
+      return { success: true, data: dbActivities as unknown as ResortActivity[] };
+    }
+
+    const { data: tenant } = await adminDb
+      .from('tenants')
+      .select('settings')
+      .eq('id', tenantId)
+      .single();
+
+    const settings = (tenant?.settings as Record<string, unknown>) || {};
+    const existing = settings.activities as ResortActivity[] | undefined;
+
+    if (Array.isArray(existing) && (existing.length > 0 || settings.activities_initialized === true)) {
+      return { success: true, data: existing };
+    }
+
+    // Fall back to getResortActivities to seed initial defaults once
+    return getResortActivities(tenantId);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to fetch activities.';
+    return { success: false, error: message };
+  }
+}
+
+export interface UpsertActivityPayload {
+  id?: string;
+  title: string;
+  description: string;
+  price_inr: number;
+  duration_minutes: number;
+  timing?: string;
+  max_participants?: number;
+  is_active?: boolean;
+}
+
+/**
+ * 6. ADMIN: CREATE OR UPDATE A RESORT EXPERIENCE / ACTIVITY
+ */
+export async function upsertResortActivity(
+  tenantId: string,
+  payload: UpsertActivityPayload
+): Promise<ActivityActionResponse<ResortActivity>> {
+  try {
+    const auth = await getAuthenticatedAdminContext();
+    if (!auth.authorized || auth.role === 'staff' || (auth.tenantId !== tenantId && auth.role !== 'superadmin')) {
+      return { success: false, error: 'Unauthorized: Admin access required to manage experiences.' };
+    }
+
+    const title = payload.title?.trim();
+    if (!title) {
+      return { success: false, error: 'Experience title is required.' };
+    }
+
+    const adminDb = createAdminClient();
+    const isUuid = Boolean(payload.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.id));
+
+    // Try SQL `activities` table first
+    const sqlRecord = {
+      tenant_id: tenantId,
+      title,
+      description: payload.description?.trim() || '',
+      price_inr: Math.max(0, Number(payload.price_inr) || 0),
+      duration_minutes: Math.max(15, Number(payload.duration_minutes) || 60),
+      timing: payload.timing?.trim() || 'On Request',
+      max_participants: Math.max(1, Number(payload.max_participants) || 10),
+      is_active: payload.is_active !== false,
+    };
+
+    if (isUuid && payload.id) {
+      const { data: updated, error: updErr } = await adminDb
+        .from('activities')
+        .update({ ...sqlRecord, updated_at: new Date().toISOString() })
+        .eq('id', payload.id)
+        .eq('tenant_id', tenantId)
+        .select('*')
+        .maybeSingle();
+
+      if (!updErr && updated) {
+        revalidatePath('/settings/website');
+        revalidatePath('/activities');
+        revalidateTag(`showcase:${tenantId}`);
+        return { success: true, data: updated as unknown as ResortActivity, message: 'Experience updated.' };
+      }
+    } else if (!payload.id) {
+      const { data: inserted, error: insErr } = await adminDb
+        .from('activities')
+        .insert(sqlRecord)
+        .select('*')
+        .maybeSingle();
+
+      if (!insErr && inserted) {
+        revalidatePath('/settings/website');
+        revalidatePath('/activities');
+        revalidateTag(`showcase:${tenantId}`);
+        return { success: true, data: inserted as unknown as ResortActivity, message: 'Experience added.' };
+      }
+    }
+
+    // Fallback: store/update inside tenants.settings.activities
+    const { data: tenant } = await adminDb
+      .from('tenants')
+      .select('settings, subdomain')
+      .eq('id', tenantId)
+      .single();
+
+    const settings = (tenant?.settings as Record<string, unknown>) || {};
+    const existing = Array.isArray(settings.activities) ? [...(settings.activities as ResortActivity[])] : [];
+    const now = new Date().toISOString();
+
+    let savedItem: ResortActivity;
+    if (payload.id) {
+      const idx = existing.findIndex((a) => a.id === payload.id);
+      if (idx >= 0) {
+        savedItem = { ...existing[idx], ...sqlRecord };
+        existing[idx] = savedItem;
+      } else {
+        savedItem = { id: payload.id, ...sqlRecord, created_at: now };
+        existing.push(savedItem);
+      }
+    } else {
+      savedItem = { id: `act_${Date.now()}`, ...sqlRecord, created_at: now };
+      existing.push(savedItem);
+    }
+
+    await adminDb
+      .from('tenants')
+      .update({
+        settings: {
+          ...settings,
+          activities: existing,
+          activities_initialized: true,
+        },
+      })
+      .eq('id', tenantId);
+
+    revalidatePath('/settings/website');
+    revalidatePath('/activities');
+    revalidateTag(`showcase:${tenantId}`);
+    if (tenant?.subdomain) revalidatePath(`/${tenant.subdomain}`);
+
+    return {
+      success: true,
+      data: savedItem,
+      message: payload.id ? 'Experience updated.' : 'Experience added.',
+    };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to save experience.';
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * 7. ADMIN: DELETE A RESORT EXPERIENCE / ACTIVITY
+ */
+export async function deleteResortActivity(
+  tenantId: string,
+  activityId: string
+): Promise<ActivityActionResponse> {
+  try {
+    const auth = await getAuthenticatedAdminContext();
+    if (!auth.authorized || auth.role === 'staff' || (auth.tenantId !== tenantId && auth.role !== 'superadmin')) {
+      return { success: false, error: 'Unauthorized: Admin access required.' };
+    }
+
+    const adminDb = createAdminClient();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(activityId);
+
+    if (isUuid) {
+      await adminDb
+        .from('activities')
+        .delete()
+        .eq('id', activityId)
+        .eq('tenant_id', tenantId);
+    }
+
+    const { data: tenant } = await adminDb
+      .from('tenants')
+      .select('settings, subdomain')
+      .eq('id', tenantId)
+      .single();
+
+    const settings = (tenant?.settings as Record<string, unknown>) || {};
+    if (Array.isArray(settings.activities)) {
+      const filtered = (settings.activities as ResortActivity[]).filter((a) => a.id !== activityId);
+      await adminDb
+        .from('tenants')
+        .update({
+          settings: {
+            ...settings,
+            activities: filtered,
+            activities_initialized: true,
+          },
+        })
+        .eq('id', tenantId);
+    }
+
+    revalidatePath('/settings/website');
+    revalidatePath('/activities');
+    revalidateTag(`showcase:${tenantId}`);
+    if (tenant?.subdomain) revalidatePath(`/${tenant.subdomain}`);
+
+    return { success: true, message: 'Experience removed.' };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to delete experience.';
     return { success: false, error: message };
   }
 }

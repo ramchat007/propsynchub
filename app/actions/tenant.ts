@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { cookies } from 'next/headers';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
 import { createAdminClient } from '@/lib/supabase';
@@ -462,7 +462,7 @@ export async function updateResortWebsiteSettings(
     // Fetch existing settings
     const { data: existingTenant, error: fetchError } = await adminDb
       .from('tenants')
-      .select('settings, name, subdomain, contact_phone, contact_email')
+      .select('settings, name, subdomain, custom_domain, contact_phone, contact_email')
       .eq('id', tenantId)
       .single();
 
@@ -537,8 +537,14 @@ export async function updateResortWebsiteSettings(
 
     revalidatePath('/settings/website');
     revalidatePath('/dashboard');
+    revalidateTag(`showcase:${tenantId}`);
+    revalidateTag(`tenant:${tenantId}`);
     if (existingTenant.subdomain) {
       revalidatePath(`/${existingTenant.subdomain}`);
+      revalidateTag(`tenant:${existingTenant.subdomain.toLowerCase()}`);
+    }
+    if (existingTenant.custom_domain) {
+      revalidateTag(`tenant:${existingTenant.custom_domain.toLowerCase()}`);
     }
 
     return {

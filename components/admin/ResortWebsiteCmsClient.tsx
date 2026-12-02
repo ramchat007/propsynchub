@@ -2,13 +2,15 @@
 
 import React, { useState, useTransition } from 'react';
 import Link from 'next/link';
-import { Tenant } from '@/types';
+import { Tenant, ResortActivity } from '@/types';
 import { updateResortWebsiteSettings, uploadBrandLogo } from '@/app/actions/tenant';
+import { upsertResortActivity, deleteResortActivity } from '@/app/actions/activities';
 import { ToastContainer, ToastMessage } from './Toast';
 import { formatAddress } from '@/lib/utils';
 
 interface ResortWebsiteCmsClientProps {
   tenant: Tenant;
+  initialActivities?: ResortActivity[];
 }
 
 const PRESET_AMENITIES = [
@@ -39,8 +41,23 @@ interface ResortWebsiteSettings {
   gallery_images?: Array<{ id: string; url: string; caption: string; category?: string }>;
 }
 
-export default function ResortWebsiteCmsClient({ tenant }: ResortWebsiteCmsClientProps) {
+export default function ResortWebsiteCmsClient({ tenant, initialActivities = [] }: ResortWebsiteCmsClientProps) {
   const settings = (tenant.settings as unknown as ResortWebsiteSettings) || {};
+
+  // Custom amenity input state
+  const [customAmenityInput, setCustomAmenityInput] = useState('');
+
+  // Resort Experiences & Activities CRUD state
+  const [activities, setActivities] = useState<ResortActivity[]>(initialActivities);
+  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
+  const [actTitle, setActTitle] = useState('');
+  const [actDescription, setActDescription] = useState('');
+  const [actPrice, setActPrice] = useState('1500');
+  const [actDuration, setActDuration] = useState('60');
+  const [actTiming, setActTiming] = useState('On Request');
+  const [actMaxParticipants, setActMaxParticipants] = useState('10');
+  const [actIsActive, setActIsActive] = useState(true);
+  const [isSavingActivity, setIsSavingActivity] = useState(false);
 
   // Form states
   const [tagline, setTagline] = useState(
@@ -151,6 +168,101 @@ export default function ResortWebsiteCmsClient({ tenant }: ResortWebsiteCmsClien
       setSelectedAmenities(selectedAmenities.filter((a) => a !== item));
     } else {
       setSelectedAmenities([...selectedAmenities, item]);
+    }
+  }
+
+  function handleAddCustomAmenity() {
+    const trimmed = customAmenityInput.trim();
+    if (!trimmed) return;
+    if (!selectedAmenities.includes(trimmed)) {
+      setSelectedAmenities([...selectedAmenities, trimmed]);
+    }
+    setCustomAmenityInput('');
+  }
+
+  function resetActivityForm() {
+    setEditingActivityId(null);
+    setActTitle('');
+    setActDescription('');
+    setActPrice('1500');
+    setActDuration('60');
+    setActTiming('On Request');
+    setActMaxParticipants('10');
+    setActIsActive(true);
+  }
+
+  function handleEditActivity(act: ResortActivity) {
+    setEditingActivityId(act.id);
+    setActTitle(act.title);
+    setActDescription(act.description || '');
+    setActPrice(String(act.price_inr ?? 0));
+    setActDuration(String(act.duration_minutes ?? 60));
+    setActTiming(act.timing || 'On Request');
+    setActMaxParticipants(String(act.max_participants ?? 10));
+    setActIsActive(act.is_active !== false);
+  }
+
+  async function handleSaveActivity() {
+    if (!actTitle.trim()) {
+      addToast('error', 'Please enter an experience title.');
+      return;
+    }
+    setIsSavingActivity(true);
+    try {
+      const res = await upsertResortActivity(tenant.id, {
+        id: editingActivityId || undefined,
+        title: actTitle,
+        description: actDescription,
+        price_inr: Number(actPrice) || 0,
+        duration_minutes: Number(actDuration) || 60,
+        timing: actTiming,
+        max_participants: Number(actMaxParticipants) || 10,
+        is_active: actIsActive,
+      });
+      if (res.success && res.data) {
+        if (editingActivityId) {
+          setActivities((prev) => prev.map((a) => (a.id === editingActivityId ? res.data! : a)));
+        } else {
+          setActivities((prev) => [...prev, res.data!]);
+        }
+        addToast('success', res.message || 'Experience saved.');
+        resetActivityForm();
+      } else {
+        addToast('error', res.error || 'Failed to save experience.');
+      }
+    } finally {
+      setIsSavingActivity(false);
+    }
+  }
+
+  async function handleToggleActivityVisibility(act: ResortActivity) {
+    const nextActive = act.is_active === false;
+    const res = await upsertResortActivity(tenant.id, {
+      id: act.id,
+      title: act.title,
+      description: act.description || '',
+      price_inr: act.price_inr,
+      duration_minutes: act.duration_minutes || 60,
+      timing: act.timing,
+      max_participants: act.max_participants,
+      is_active: nextActive,
+    });
+    if (res.success && res.data) {
+      setActivities((prev) => prev.map((a) => (a.id === act.id ? res.data! : a)));
+      addToast('success', nextActive ? 'Experience is now visible on landing page.' : 'Experience hidden from landing page.');
+    } else {
+      addToast('error', res.error || 'Failed to update visibility.');
+    }
+  }
+
+  async function handleDeleteActivity(activityId: string) {
+    const res = await deleteResortActivity(tenant.id, activityId);
+    if (res.success) {
+      setActivities((prev) => prev.filter((a) => a.id !== activityId));
+      if (editingActivityId === activityId) resetActivityForm();
+      addToast('success', 'Experience removed from landing page.');
+    } else {
+      addToast('error', res.error || 'Failed to remove experience.');
     }
   }
 
@@ -526,6 +638,58 @@ export default function ResortWebsiteCmsClient({ tenant }: ResortWebsiteCmsClien
               );
             })}
           </div>
+
+          {/* Custom Amenities */}
+          <div className="mt-5 border-t border-neutral-100 pt-5 dark:border-neutral-800">
+            <label className="block text-xs font-bold text-neutral-700 uppercase dark:text-neutral-300">
+              Add Custom Amenity
+            </label>
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={customAmenityInput}
+                onChange={(e) => setCustomAmenityInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCustomAmenity();
+                  }
+                }}
+                placeholder="e.g., Heated Infinity Pool, Private Helipad, EV Charger"
+                className="flex-1 rounded-xl border border-neutral-300 bg-transparent px-3.5 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomAmenity}
+                className="rounded-xl bg-neutral-900 px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+              >
+                + Add Amenity
+              </button>
+            </div>
+
+            {selectedAmenities.filter((a) => !PRESET_AMENITIES.includes(a)).length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {selectedAmenities
+                  .filter((a) => !PRESET_AMENITIES.includes(a))
+                  .map((custom) => (
+                    <span
+                      key={custom}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+                    >
+                      {custom}
+                      <button
+                        type="button"
+                        onClick={() => toggleAmenity(custom)}
+                        className="ml-1 text-emerald-700 hover:text-red-600 dark:text-emerald-300"
+                        title="Remove custom amenity"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* ================================================================= */}
@@ -655,6 +819,238 @@ export default function ResortWebsiteCmsClient({ tenant }: ResortWebsiteCmsClien
           </button>
         </div>
       </form>
+
+      {/* ================================================================= */}
+      {/* SECTION 5: RESORT EXPERIENCES & ACTIVITIES (DIRECT CRUD) */}
+      {/* ================================================================= */}
+      <div className="rounded-3xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-bold text-neutral-900 dark:text-white">
+              5. Resort Experiences &amp; Activities
+            </h2>
+            <p className="mt-1 text-xs text-neutral-500">
+              Add, edit, hide, or delete curated experiences shown in the &ldquo;Resort Experiences &amp; Activities&rdquo; section of your landing page.
+            </p>
+          </div>
+          <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+            {activities.filter((a) => a.is_active !== false).length} Active / {activities.length} Total
+          </span>
+        </div>
+
+        {/* Add / Edit Experience Form */}
+        <div className="mt-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-850/40 sm:p-5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
+            {editingActivityId ? 'Edit Experience' : 'Add New Experience'}
+          </h3>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                Title *
+              </label>
+              <input
+                type="text"
+                value={actTitle}
+                onChange={(e) => setActTitle(e.target.value)}
+                placeholder="e.g., Sunset Coastal Kayaking"
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                Price (INR)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={actPrice}
+                onChange={(e) => setActPrice(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                Duration (Mins)
+              </label>
+              <input
+                type="number"
+                min={15}
+                step={15}
+                value={actDuration}
+                onChange={(e) => setActDuration(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                Description
+              </label>
+              <input
+                type="text"
+                value={actDescription}
+                onChange={(e) => setActDescription(e.target.value)}
+                placeholder="Guided excursion with equipment and refreshments included."
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                Timing
+              </label>
+              <input
+                type="text"
+                value={actTiming}
+                onChange={(e) => setActTiming(e.target.value)}
+                placeholder="05:00 PM - 06:30 PM"
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                Max Guests
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={actMaxParticipants}
+                onChange={(e) => setActMaxParticipants(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+              <input
+                type="checkbox"
+                checked={actIsActive}
+                onChange={(e) => setActIsActive(e.target.checked)}
+                className="h-4 w-4 rounded border-neutral-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              Show on public resort landing page
+            </label>
+
+            <div className="flex items-center gap-2">
+              {editingActivityId && (
+                <button
+                  type="button"
+                  onClick={resetActivityForm}
+                  className="rounded-xl border border-neutral-300 px-3.5 py-2 text-xs font-bold text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-300"
+                >
+                  Cancel Edit
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isSavingActivity}
+                onClick={handleSaveActivity}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {isSavingActivity
+                  ? 'Saving...'
+                  : editingActivityId
+                  ? 'Update Experience'
+                  : '+ Add Experience'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Existing Experiences List */}
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {activities.map((act) => (
+            <div
+              key={act.id}
+              className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
+                act.is_active === false
+                  ? 'border-neutral-200 bg-neutral-50/50 opacity-65 dark:border-neutral-800 dark:bg-neutral-900/40'
+                  : 'border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900'
+              }`}
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <h4 className="text-sm font-bold text-neutral-900 dark:text-white">{act.title}</h4>
+                  <span className="shrink-0 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                    ₹{act.price_inr}
+                  </span>
+                </div>
+                {act.description && (
+                  <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400 line-clamp-2">
+                    {act.description}
+                  </p>
+                )}
+                <div className="mt-2.5 flex flex-wrap gap-2 text-[11px] text-neutral-500">
+                  <span>⏱️ {act.duration_minutes} mins</span>
+                  {act.timing && <span>• {act.timing}</span>}
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between border-t border-neutral-100 pt-3 dark:border-neutral-800">
+                <button
+                  type="button"
+                  onClick={() => handleToggleActivityVisibility(act)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                    act.is_active === false
+                      ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  }`}
+                >
+                  {act.is_active === false ? 'Hidden' : 'Visible'}
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleEditActivity(act)}
+                    className="text-xs font-bold text-neutral-700 hover:text-emerald-600 dark:text-neutral-300"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteActivity(act.id)}
+                    className="text-xs font-bold text-red-600 hover:text-red-500"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {activities.length === 0 && (
+          <p className="mt-4 text-center text-xs text-neutral-500">
+            No experiences configured. Add one above or leave empty to hide the Experiences section on your landing page.
+          </p>
+        )}
+      </div>
+
+      {/* Quick Links to Other Landing Page Sections */}
+      <div className="rounded-3xl border border-neutral-200 bg-neutral-50 p-5 dark:border-neutral-800 dark:bg-neutral-900/60">
+        <p className="text-xs font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+          Other Landing Page Sections
+        </p>
+        <div className="mt-3 flex flex-wrap gap-3">
+          <Link
+            href="/inventory"
+            className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-xs font-bold text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+          >
+            Manage Villas &amp; Room Categories ↗
+          </Link>
+          <Link
+            href="/reviews"
+            className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-xs font-bold text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+          >
+            Manage Verified Guest Reviews ↗
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }
