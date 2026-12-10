@@ -3,8 +3,10 @@
 import React, { useState, useEffect, useTransition, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Tenant, MealPlanCode } from '@/types';
+import { Tenant, MealPlanCode, RestaurantCategory, RestaurantItem, ResortActivity, Room, RoomCategory } from '@/types';
 import { getAvailableMealPlans, calculateMealPlanCost } from '@/lib/meal-plans';
+import { resolveHomepageCmsConfig } from '@/lib/homepage-cms-defaults';
+import TimelineWhatsappEnquiryClient from './TimelineWhatsappEnquiryClient';
 import {
   checkRoomAvailability,
   createReservation,
@@ -23,6 +25,11 @@ interface BookingInterfaceClientProps {
     phone?: string;
     fullName?: string;
   } | null;
+  restaurantCategories?: RestaurantCategory[];
+  restaurantItems?: RestaurantItem[];
+  activities?: ResortActivity[];
+  roomCategories?: RoomCategory[];
+  rooms?: Room[];
 }
 
 interface ShowcaseSettings {
@@ -37,7 +44,13 @@ export default function BookingInterfaceClient({
   tenant,
   tenantParam,
   initialUser,
+  restaurantCategories = [],
+  restaurantItems = [],
+  activities = [],
+  roomCategories = [],
+  rooms = [],
 }: BookingInterfaceClientProps) {
+  const cms = resolveHomepageCmsConfig(tenant);
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -171,8 +184,10 @@ export default function BookingInterfaceClient({
   );
 
   useEffect(() => {
-    handleSearchAvailability();
-  }, [handleSearchAvailability]);
+    if (cms.booking_mode === 'online_booking') {
+      handleSearchAvailability();
+    }
+  }, [cms.booking_mode, handleSearchAvailability]);
 
   // Date Change Handlers
   function handleCheckInChange(val: string) {
@@ -439,6 +454,21 @@ export default function BookingInterfaceClient({
   async function handleGuestSignOut() {
     await signOutUser();
     router.refresh();
+  }
+
+  if (cms.booking_mode !== 'online_booking') {
+    return (
+      <TimelineWhatsappEnquiryClient
+        tenant={tenant}
+        tenantParam={tenantParam}
+        initialUser={initialUser}
+        restaurantCategories={restaurantCategories}
+        restaurantItems={restaurantItems}
+        activities={activities}
+        roomCategories={roomCategories}
+        rooms={rooms}
+      />
+    );
   }
 
   return (

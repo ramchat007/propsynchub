@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
 import { createAdminClient } from '@/lib/supabase';
+import { getAuthenticatedAdminContext } from '@/lib/auth/admin-guard';
 import { Room, RoomCategory, Booking, PaymentPolicy, NightlyRateBreakdown } from '@/types';
 import { notifications } from '@/lib/notifications';
 import { getActiveRoomBlocks, isRoomBlockedForDates } from '@/lib/maintenance-engine';
@@ -1382,6 +1383,162 @@ export async function submitWaitlistInquiry(payload: {
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to submit waitlist request.';
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * Submit Structured Resort WhatsApp / Callback Enquiry (Stay + Meals + Activities)
+ */
+export async function submitResortEnquiryLead(payload: {
+  tenantId: string;
+  purpose: string;
+  stayWing: string;
+  checkInDate: string;
+  checkOutDate?: string;
+  guestCount: number;
+  adults?: number;
+  children?: number;
+  pets?: boolean;
+  wheelchair?: boolean;
+  guestName?: string;
+  guestMobile?: string;
+  guestEmail?: string;
+  mealPlanCode?: string;
+  selectedMeals?: Array<{ name: string; quantity: number; price_inr: number }>;
+  selectedActivities?: Array<{ title: string; participants: number; price_inr: number; preferred_date?: string }>;
+  eventAddons?: string[];
+  indicativeEstimateInr?: number;
+  notes?: string;
+  source?: 'homepage_builder' | 'timeline_wizard';
+}): Promise<{ success: boolean; message?: string; error?: string; enquiryId?: string }> {
+  try {
+    if (!payload.tenantId) {
+      return { success: false, error: 'Resort identifier is required.' };
+    }
+
+    const adminDb = createAdminClient();
+    const enquiryId = crypto.randomUUID();
+
+    const { error: insertError } = await adminDb.from('audit_logs').insert({
+      tenant_id: payload.tenantId,
+      user_id: null,
+      table_name: 'whatsapp_enquiries',
+      record_id: enquiryId,
+      action_type: 'INSERT',
+      old_data: null,
+      new_data: {
+        id: enquiryId,
+        status: 'new',
+        purpose: payload.purpose,
+        stay_wing: payload.stayWing,
+        check_in_date: payload.checkInDate,
+        check_out_date: payload.checkOutDate || null,
+        guest_count: payload.guestCount,
+        adults: payload.adults ?? payload.guestCount,
+        children: payload.children ?? 0,
+        pets: Boolean(payload.pets),
+        wheelchair: Boolean(payload.wheelchair),
+        guest_name: payload.guestName?.trim() || 'Website Visitor',
+        guest_mobile: payload.guestMobile?.trim() || null,
+        guest_email: payload.guestEmail?.trim() || null,
+        meal_plan_code: payload.mealPlanCode || null,
+        selected_meals: payload.selectedMeals || [],
+        selected_activities: payload.selectedActivities || [],
+        event_addons: payload.eventAddons || [],
+        indicative_estimate_inr:
+          typeof payload.indicativeEstimateInr === 'number' ? payload.indicativeEstimateInr : null,
+        notes: payload.notes?.trim() || null,
+        source: payload.source || 'homepage_builder',
+        created_at: new Date().toISOString(),
+      },
+    });
+
+    if (insertError) {
+      return {
+        success: false,
+        error: insertError.message || 'Failed to save enquiry to resort desk.',
+      };
+    }
+
+    // Optional non-blocking email alert to the resort desk contact email
+    try {
+      const { data: tenantRow } = await adminDb
+        .from('tenants')
+        .select('name, contact_email')
+        .eq('id', payload.tenantId)
+        .maybeSingle();
+
+      if (tenantRow?.contact_email) {
+        await notifications.sendEmail({
+          to: tenantRow.contact_email,
+          subject: `New Resort Desk Enquiry (${payload.purpose}) — ${payload.guestName?.trim() || 'Guest'}`,
+          html: `<p><strong>Guest:</strong> ${payload.guestName?.trim() || 'Website Visitor'} (${payload.guestMobile?.trim() || 'No mobile'})</p><p><strong>Occasion:</strong> ${payload.purpose}</p><p><strong>Stay:</strong> ${payload.stayWing}</p><p><strong>Dates:</strong> ${payload.checkInDate}${payload.checkOutDate ? ` to ${payload.checkOutDate}` : ''} (${payload.guestCount} guests)</p>`,
+          text: `New Enquiry from ${payload.guestName?.trim() || 'Website Visitor'} (${payload.guestMobile?.trim() || 'No mobile'}): ${payload.purpose} | ${payload.stayWing} | ${payload.checkInDate}${payload.checkOutDate ? ` to ${payload.checkOutDate}` : ''} | ${payload.guestCount} guests`,
+        });
+      }
+    } catch {
+      // Non-blocking email alert
+    }
+
+    revalidatePath('/bookings');
+    revalidatePath('/audit-logs');
+
+    return {
+      success: true,
+      enquiryId,
+      message: 'Enquiry logged for Resort Desk! Our hospitality coordinator will reach out shortly.',
+    };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to log resort enquiry.';
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * Log an Instant Resort Desk Reply dispatched to a guest's WhatsApp
+ */
+export async function logResortEnquiryReply(payload: {
+  tenantId: string;
+  enquiryId: string;
+  guestName: string;
+  replyText: string;
+}): Promise<{ success: boolean; repliedAt?: string; error?: string }> {
+  try {
+    const auth = await getAuthenticatedAdminContext();
+    if (!auth.authorized || !auth.user) {
+      return { success: false, error: 'Unauthorized: Please sign in as resort staff.' };
+    }
+    if (auth.role !== 'superadmin' && auth.tenantId !== payload.tenantId) {
+      return { success: false, error: 'Access denied for this resort.' };
+    }
+
+    const adminDb = createAdminClient();
+    const repliedAt = new Date().toISOString();
+
+    const { error } = await adminDb.from('audit_logs').insert({
+      tenant_id: payload.tenantId,
+      user_id: auth.user.id,
+      table_name: 'whatsapp_enquiry_replies',
+      record_id: payload.enquiryId,
+      action_type: 'INSERT',
+      old_data: null,
+      new_data: {
+        enquiry_id: payload.enquiryId,
+        guest_name: payload.guestName,
+        reply_text: payload.replyText,
+        replied_at: repliedAt,
+      },
+    });
+
+    if (error) {
+      return { success: false, error: error.message || 'Failed to record reply.' };
+    }
+
+    revalidatePath('/bookings');
+    return { success: true, repliedAt };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to record enquiry reply.';
     return { success: false, error: message };
   }
 }

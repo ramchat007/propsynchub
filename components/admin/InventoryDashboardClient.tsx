@@ -14,8 +14,6 @@ import {
   initializeDemoResort,
   createRoomBlock,
   resolveRoomBlock,
-  addSeasonalPricingRule,
-  deleteSeasonalPricingRule,
 } from '@/app/actions/inventory';
 import { ToastContainer, ToastMessage } from './Toast';
 
@@ -33,9 +31,7 @@ export default function InventoryDashboardClient({
   tenant,
   initialCategories,
   initialRooms,
-  initialPricing,
   initialRoomBlocks = [],
-  initialSeasonalRules = [],
 }: InventoryDashboardClientProps) {
   // Main Tab Navigation
   const [activeTab, setActiveTab] = useState<'inventory' | 'maintenance' | 'pricing'>('inventory');
@@ -44,15 +40,13 @@ export default function InventoryDashboardClient({
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Phase 2 Room Blocks & Seasonal Rules state
+  // Phase 2 Room Blocks state
   const [roomBlocksList, setRoomBlocksList] = useState<RoomBlock[]>(initialRoomBlocks);
-  const [seasonalRulesList, setSeasonalRulesList] = useState<SeasonalPricingRule[]>(initialSeasonalRules);
 
   // Modals state
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
-  const [isPricingModalOpen, setIsPricingModalOpen] = useState(false);
   const [blockRoomId, setBlockRoomId] = useState<string>('');
   const [preselectedCategory, setPreselectedCategory] = useState<string>('');
   const [editingCategory, setEditingCategory] = useState<RoomCategory | null>(null);
@@ -330,47 +324,6 @@ export default function InventoryDashboardClient({
     });
   }
 
-  // Handle Create Seasonal Pricing Rule Submission
-  function handleCreatePricingRule(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-    formData.set('tenantId', tenantId);
-
-    setPendingActionId('create-rule');
-    startTransition(async () => {
-      const res = await addSeasonalPricingRule(formData);
-      setPendingActionId(null);
-      if (res.success && res.data) {
-        addToast('success', res.message || 'Pricing rule created.');
-        setSeasonalRulesList((prev) => [res.data as SeasonalPricingRule, ...prev.filter((r) => r.id !== (res.data as SeasonalPricingRule).id)]);
-        setIsPricingModalOpen(false);
-      } else {
-        addToast('error', res.error || 'Failed to create pricing rule.');
-      }
-    });
-  }
-
-  // Handle Delete Seasonal Pricing Rule
-  function handleDeletePricingRule(rule: SeasonalPricingRule) {
-    if (!confirm(`Remove pricing rule "${rule.title}"?`)) return;
-
-    setPendingActionId(`del-rule-${rule.id}`);
-    startTransition(async () => {
-      const formData = new FormData();
-      formData.set('tenantId', tenantId);
-      formData.set('ruleId', rule.id);
-
-      const res = await deleteSeasonalPricingRule(formData);
-      setPendingActionId(null);
-      if (res.success) {
-        addToast('success', res.message || 'Pricing rule removed.');
-        setSeasonalRulesList((prev) => prev.filter((r) => r.id !== rule.id));
-      } else {
-        addToast('error', res.error || 'Failed to remove pricing rule.');
-      }
-    });
-  }
-
   return (
     <div className="space-y-8">
       {/* Toast Notification Container */}
@@ -451,10 +404,10 @@ export default function InventoryDashboardClient({
           {activeTab === 'pricing' && (
             <button
               type="button"
-              onClick={() => setIsPricingModalOpen(true)}
-              className="inline-flex items-center rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500 focus:outline-none"
+              onClick={() => setIsCategoryModalOpen(true)}
+              className="inline-flex items-center rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 focus:outline-none"
             >
-              + Add Rate Rule
+              + New Category
             </button>
           )}
         </div>
@@ -500,9 +453,9 @@ export default function InventoryDashboardClient({
               : 'border-transparent text-neutral-500 hover:border-neutral-300 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-200'
           }`}
         >
-          <span>📈 Seasonal Pricing Matrix</span>
+          <span>💰 Category Tariffs & Occupancy</span>
           <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
-            {seasonalRulesList.length}
+            {initialCategories.length}
           </span>
         </button>
       </div>
@@ -518,7 +471,7 @@ export default function InventoryDashboardClient({
             {totalRooms}
           </p>
           <p className="mt-1 text-xs text-neutral-400">
-            {Object.keys(categoriesMap).length} Categories · {initialPricing.length} Rate Rules
+            {Object.keys(categoriesMap).length} Room Categories
           </p>
         </div>
 
@@ -622,9 +575,9 @@ export default function InventoryDashboardClient({
             className="overflow-hidden rounded-2xl border border-neutral-200/90 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900"
           >
             {/* Category Header */}
-            <div className="flex flex-col gap-2 border-b border-neutral-200 bg-neutral-50/60 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-neutral-800 dark:bg-neutral-850/40">
+            <div className="flex flex-col gap-2 border-b border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-850/40">
               <div className="flex items-center gap-3">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-600/10 font-bold text-xs text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
+                <span className="flex min-w-8 h-8 w-8 items-center justify-center rounded-xl bg-emerald-600/10 font-bold text-xs text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
                   {categoryName.charAt(0)}
                 </span>
                 <div>
@@ -982,189 +935,86 @@ export default function InventoryDashboardClient({
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 3: SEASONAL PRICING MATRIX */}
+      {/* TAB 3: CATEGORY TARIFFS & OCCUPANCY (SINGLE SOURCE OF TRUTH) */}
       {/* ===================================================================== */}
       {activeTab === 'pricing' && (
         <div className="space-y-6">
-          {/* Precedence Hierarchy Info Card */}
-          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 dark:border-indigo-900/60 dark:bg-indigo-950/20">
-            <h4 className="text-sm font-bold text-indigo-950 dark:text-indigo-200">
-              Authoritative Rate Precedence Hierarchy
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+            <h4 className="text-sm font-bold text-emerald-950 dark:text-emerald-200">
+              Single Source of Truth for Room Tariffs &amp; Pax Capacity
             </h4>
-            <p className="mt-1 text-xs text-indigo-800 dark:text-indigo-300 leading-relaxed">
-              When calculating nightly guest stay pricing, PropSyncHub evaluates rules in strict order:
+            <p className="mt-1 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed">
+              Manage your category tariffs, extra guest charges, and maximum occupancy right here. These rates and pax limits automatically power your public website, WhatsApp enquiry estimates, and the online booking engine.
             </p>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
-              <div className="rounded-xl border border-indigo-200/80 bg-white/80 p-2.5 dark:bg-neutral-900/80 dark:border-indigo-800">
-                <span className="font-bold text-indigo-600 dark:text-indigo-400">1. Date Override</span>
-                <p className="text-[11px] text-neutral-500 mt-0.5">Priority 400 (Diwali, NYE, Holidays)</p>
-              </div>
-              <div className="rounded-xl border border-indigo-200/80 bg-white/80 p-2.5 dark:bg-neutral-900/80 dark:border-indigo-800">
-                <span className="font-bold text-indigo-600 dark:text-indigo-400">2. Seasonal Range</span>
-                <p className="text-[11px] text-neutral-500 mt-0.5">Priority 300 (Monsoon, Peak Season)</p>
-              </div>
-              <div className="rounded-xl border border-indigo-200/80 bg-white/80 p-2.5 dark:bg-neutral-900/80 dark:border-indigo-800">
-                <span className="font-bold text-indigo-600 dark:text-indigo-400">3. Weekend Surcharge</span>
-                <p className="text-[11px] text-neutral-500 mt-0.5">Priority 200 (Friday & Saturday)</p>
-              </div>
-              <div className="rounded-xl border border-indigo-200/80 bg-white/80 p-2.5 dark:bg-neutral-900/80 dark:border-indigo-800">
-                <span className="font-bold text-indigo-600 dark:text-indigo-400">4. Base Tariff</span>
-                <p className="text-[11px] text-neutral-500 mt-0.5">Priority 100 (Default Standard Rate)</p>
-              </div>
-            </div>
           </div>
 
-          {/* Rules List Section */}
           <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-4 dark:border-neutral-800">
+            <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
-                  Active Dynamic Rate Rules
+                  Category Tariffs &amp; Occupancy Limits
                 </h3>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  Rules sorted by priority precedence
+                  Click &ldquo;Edit Tariff &amp; Pax&rdquo; on any category to update its pricing or guest capacity.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsPricingModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-500"
+                onClick={() => setIsCategoryModalOpen(true)}
+                className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
               >
-                <span>+</span>
-                <span>Add Dynamic Rule</span>
+                + Add Category
               </button>
             </div>
-
-            {seasonalRulesList.length === 0 ? (
-              <div className="py-12 text-center">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
-                  📊
-                </div>
-                <h4 className="mt-3 text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-                  No Dynamic Pricing Rules Configured
-                </h4>
-                <p className="mt-1 text-xs text-neutral-500 max-w-sm mx-auto">
-                  Bookings will be calculated using base category rates and weekend surcharges.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsPricingModalOpen(true)}
-                  className="mt-4 inline-flex items-center rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-                >
-                  Create First Rate Rule
-                </button>
-              </div>
-            ) : (
-              <div className="mt-4 divide-y divide-neutral-100 dark:divide-neutral-800">
-                {seasonalRulesList.map((rule) => {
-                  const ruleColor =
-                    rule.rule_type === 'date_override'
-                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
-                      : rule.rule_type === 'seasonal'
-                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
-                      : rule.rule_type === 'weekend'
-                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300'
-                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
-
-                  return (
-                    <div
-                      key={rule.id}
-                      className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-sm text-neutral-900 dark:text-neutral-100">
-                            {rule.title}
-                          </span>
-                          <span className={`rounded-md px-2 py-0.5 text-xs font-semibold uppercase ${ruleColor}`}>
-                            {rule.rule_type.replace('_', ' ')}
-                          </span>
-                          <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-mono text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
-                            Priority {rule.priority}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-500">
-                          <span>
-                            📅 {rule.start_date} → {rule.end_date}
-                          </span>
-                          <span>·</span>
-                          <span>
-                            Effect:{' '}
-                            {rule.fixed_price_inr ? (
-                              <strong className="text-emerald-600 dark:text-emerald-400">
-                                Fixed ₹{rule.fixed_price_inr.toLocaleString()}
-                              </strong>
-                            ) : rule.multiplier ? (
-                              <strong className="text-indigo-600 dark:text-indigo-400">
-                                {((rule.multiplier - 1) * 100).toFixed(0)}% Surge ({rule.multiplier}x)
-                              </strong>
-                            ) : rule.weekend_price_inr ? (
-                              <strong className="text-blue-600 dark:text-blue-400">
-                                Weekend ₹{rule.weekend_price_inr.toLocaleString()}
-                              </strong>
-                            ) : (
-                              'Custom rate'
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePricingRule(rule)}
-                          disabled={isPending && pendingActionId === `del-rule-${rule.id}`}
-                          className="rounded-lg p-2 text-neutral-400 hover:bg-neutral-100 hover:text-rose-600 dark:hover:bg-neutral-800"
-                          title="Remove rule"
-                        >
-                          🗑️
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Category Rates & Occupancy Matrix */}
-          <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-neutral-900">
-            <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100 mb-3">
-              Base Tariffs & Occupancy Thresholds
-            </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-neutral-200 text-neutral-400 uppercase tracking-wider dark:border-neutral-800">
                     <th className="pb-3 font-semibold">Category</th>
+                    <th className="pb-3 font-semibold">Units</th>
                     <th className="pb-3 font-semibold">Weekday Base</th>
-                    <th className="pb-3 font-semibold">Weekend Base</th>
-                    <th className="pb-3 font-semibold">Base Adults</th>
-                    <th className="pb-3 font-semibold">Max Guests</th>
+                    <th className="pb-3 font-semibold">Weekend Rate</th>
+                    <th className="pb-3 font-semibold">Max Pax / Unit</th>
                     <th className="pb-3 font-semibold">Extra Adult</th>
                     <th className="pb-3 font-semibold">Extra Child</th>
+                    <th className="pb-3 font-semibold text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800 text-neutral-700 dark:text-neutral-300">
                   {initialCategories.map((cat) => {
                     const catAny = cat as unknown as Record<string, unknown>;
+                    const unitCount = initialRooms.filter(
+                      (r) =>
+                        r.category_id === cat.id ||
+                        r.room_type?.toLowerCase() === cat.name.toLowerCase()
+                    ).length;
+                    const maxPax =
+                      (catAny.max_total_guests as number) || cat.max_adults + cat.max_children;
                     return (
-                      <tr key={cat.id}>
-                        <td className="py-3 font-semibold text-neutral-900 dark:text-neutral-100">
+                      <tr key={cat.id} className="hover:bg-neutral-50/70 dark:hover:bg-neutral-800/40">
+                        <td className="py-3.5 font-semibold text-neutral-900 dark:text-neutral-100">
                           {cat.name}
                         </td>
-                        <td className="py-3">₹{cat.base_price_inr.toLocaleString()}</td>
-                        <td className="py-3 text-emerald-600 dark:text-emerald-400 font-medium">
-                          ₹{((catAny.weekend_price_inr as number) || Math.round(cat.base_price_inr * 1.2)).toLocaleString()}
+                        <td className="py-3.5">{unitCount}</td>
+                        <td className="py-3.5 font-bold">₹{cat.base_price_inr.toLocaleString()}</td>
+                        <td className="py-3.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                          ₹{((catAny.weekend_price_inr as number) || cat.base_price_inr).toLocaleString()}
                         </td>
-                        <td className="py-3">{(catAny.base_adults as number) || 2}</td>
-                        <td className="py-3 font-medium">
-                          {(catAny.max_total_guests as number) || cat.max_adults + cat.max_children}
+                        <td className="py-3.5 font-medium">{maxPax} Pax</td>
+                        <td className="py-3.5">
+                          +₹{((catAny.extra_adult_price_inr as number) || cat.extra_pax_price_inr || 0).toLocaleString()}
                         </td>
-                        <td className="py-3">
-                          +₹{((catAny.extra_adult_price_inr as number) || cat.extra_pax_price_inr || 1000).toLocaleString()}
+                        <td className="py-3.5">
+                          +₹{((catAny.extra_child_price_inr as number) || 0).toLocaleString()}
                         </td>
-                        <td className="py-3">
-                          +₹{((catAny.extra_child_price_inr as number) || 500).toLocaleString()}
+                        <td className="py-3.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setEditingCategory(cat)}
+                            className="rounded-lg border border-neutral-300 px-3 py-1.5 text-[11px] font-bold text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                          >
+                            Edit Tariff &amp; Pax
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1547,10 +1397,10 @@ export default function InventoryDashboardClient({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Base Rate (₹) *
+                    Weekday Rate (₹) *
                   </label>
                   <input
                     type="number"
@@ -1564,7 +1414,20 @@ export default function InventoryDashboardClient({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Extra Pax Rate (₹)
+                    Weekend Rate (₹)
+                  </label>
+                  <input
+                    type="number"
+                    name="weekendPrice"
+                    min="0"
+                    step="100"
+                    defaultValue={editingCategory.weekend_price_inr ?? editingCategory.base_price_inr}
+                    className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                    Extra Pax (₹)
                   </label>
                   <input
                     type="number"
@@ -1577,7 +1440,7 @@ export default function InventoryDashboardClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                     Max Adults
@@ -1599,6 +1462,21 @@ export default function InventoryDashboardClient({
                     name="maxChildren"
                     min="0"
                     defaultValue={editingCategory.max_children}
+                    className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                    Max Total Pax
+                  </label>
+                  <input
+                    type="number"
+                    name="maxTotalGuests"
+                    min="1"
+                    defaultValue={
+                      editingCategory.max_total_guests ??
+                      editingCategory.max_adults + editingCategory.max_children
+                    }
                     className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
                   />
                 </div>
@@ -1891,152 +1769,6 @@ export default function InventoryDashboardClient({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* MODAL 6: ADD DYNAMIC RATE RULE */}
-      {/* ===================================================================== */}
-      {isPricingModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3 dark:border-neutral-800">
-              <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
-                Add Dynamic Rate Rule
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsPricingModalOpen(false)}
-                className="text-neutral-400 hover:text-neutral-600"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCreatePricingRule} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                  Rule Title *
-                </label>
-                <input
-                  type="text"
-                  name="title"
-                  required
-                  placeholder="e.g. Diwali Surge, Peak Monsoon, NYE"
-                  className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-indigo-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Rule Type *
-                  </label>
-                  <select
-                    name="ruleType"
-                    required
-                    defaultValue="date_override"
-                    className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-indigo-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
-                  >
-                    <option value="date_override">Date Override (Priority 400 - Highest)</option>
-                    <option value="seasonal">Seasonal Range (Priority 300)</option>
-                    <option value="weekend">Weekend Surge (Priority 200)</option>
-                    <option value="promotional">Promotional (Priority 150)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Applies To Category
-                  </label>
-                  <select
-                    name="categoryId"
-                    defaultValue="all"
-                    className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-indigo-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
-                  >
-                    <option value="all">All Room Categories</option>
-                    {initialCategories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Start Date *
-                  </label>
-                  <input
-                    type="date"
-                    name="startDate"
-                    required
-                    defaultValue={new Date().toISOString().split('T')[0]}
-                    className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-indigo-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    End Date *
-                  </label>
-                  <input
-                    type="date"
-                    name="endDate"
-                    required
-                    defaultValue={new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]}
-                    className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-indigo-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Fixed Nightly Rate (₹)
-                  </label>
-                  <input
-                    type="number"
-                    name="fixedPriceInr"
-                    min="0"
-                    step="100"
-                    placeholder="e.g. 12000"
-                    className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-indigo-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Or Price Multiplier
-                  </label>
-                  <input
-                    type="number"
-                    name="multiplier"
-                    step="0.05"
-                    min="0.5"
-                    max="5.0"
-                    placeholder="e.g. 1.25 (+25%)"
-                    className="mt-1 w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-indigo-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-6 flex justify-end gap-2 border-t border-neutral-100 pt-4 dark:border-neutral-800">
-                <button
-                  type="button"
-                  onClick={() => setIsPricingModalOpen(false)}
-                  className="rounded-xl border border-neutral-300 px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending && pendingActionId === 'create-rule'}
-                  className="inline-flex items-center rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-500 disabled:opacity-50"
-                >
-                  {isPending && pendingActionId === 'create-rule' ? 'Creating...' : 'Save Rate Rule'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

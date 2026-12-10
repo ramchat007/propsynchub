@@ -161,9 +161,9 @@ export async function uploadBrandLogo(
   formData: FormData
 ): Promise<{ success: boolean; url?: string; error?: string }> {
   try {
-    const file = formData.get('logo') as File | null;
+    const file = (formData.get('logo') || formData.get('file')) as File | null;
     if (!file || !(file instanceof File) || file.size === 0) {
-      return { success: false, error: 'No logo file provided.' };
+      return { success: false, error: 'No image file provided.' };
     }
 
     // Validate size (max 5MB)
@@ -504,6 +504,16 @@ export async function updateResortWebsiteSettings(
       }
     }
 
+    let homepageCms = existingSettings.homepage_cms;
+    const rawHomepageCms = formData.get('homepageCms')?.toString();
+    if (rawHomepageCms) {
+      try {
+        homepageCms = JSON.parse(rawHomepageCms);
+      } catch {
+        // Ignored
+      }
+    }
+
     const updatedSettings = {
       ...existingSettings,
       tagline,
@@ -518,6 +528,7 @@ export async function updateResortWebsiteSettings(
       check_out_time: checkOutTime,
       amenities,
       gallery_images: galleryImages,
+      homepage_cms: homepageCms,
       updated_at: new Date().toISOString(),
     };
 
@@ -541,8 +552,11 @@ export async function updateResortWebsiteSettings(
     revalidateTag(`tenant:${tenantId}`);
     if (existingTenant.subdomain) {
       revalidatePath(`/${existingTenant.subdomain}`);
+      revalidatePath(`/${existingTenant.subdomain}/book`);
       revalidateTag(`tenant:${existingTenant.subdomain.toLowerCase()}`);
     }
+    revalidatePath(`/${tenantId}`);
+    revalidatePath(`/${tenantId}/book`);
     if (existingTenant.custom_domain) {
       revalidateTag(`tenant:${existingTenant.custom_domain.toLowerCase()}`);
     }

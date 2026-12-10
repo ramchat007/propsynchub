@@ -3,18 +3,21 @@
 import React, { useState, useTransition, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Booking, Room, Tenant } from '@/types';
+import { Booking, Room, Tenant, ResortEnquiryRecord } from '@/types';
+import { resolveHomepageCmsConfig } from '@/lib/homepage-cms-defaults';
 import {
   updateBookingStatus,
   reassignBookingRoom,
   rescheduleBookingDates,
   cancelBooking,
+  logResortEnquiryReply,
 } from '@/app/actions/booking';
 
 interface BookingsListClientProps {
   bookings: Booking[];
   rooms: Room[];
   tenant: Tenant | null;
+  enquiries?: ResortEnquiryRecord[];
 }
 
 export type BookingSortField =
@@ -31,9 +34,17 @@ export default function BookingsListClient({
   bookings: initialBookings,
   rooms,
   tenant,
+  enquiries = [],
 }: BookingsListClientProps) {
   const router = useRouter();
   const [bookings, setBookings] = useState<Booking[]>(initialBookings);
+  const bookingMode = useMemo(
+    () => (tenant ? resolveHomepageCmsConfig(tenant).booking_mode : 'whatsapp_enquiry'),
+    [tenant]
+  );
+  const showEnquiriesSection = bookingMode === 'whatsapp_enquiry';
+  const [activeSection, setActiveSection] = useState<'bookings' | 'enquiries'>('bookings');
+
   const todayStr = new Date().toISOString().split('T')[0];
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -43,6 +54,65 @@ export default function BookingsListClient({
   const [isPending, startTransition] = useTransition();
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Instant Reply Composer State per Enquiry ID
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [quoteAmounts, setQuoteAmounts] = useState<Record<string, string>>({});
+  const [sentReplies, setSentReplies] = useState<Record<string, { text: string; replied_at: string }>>(() => {
+    const initial: Record<string, { text: string; replied_at: string }> = {};
+    enquiries.forEach((e) => {
+      if (e.last_reply) initial[e.id] = e.last_reply;
+    });
+    return initial;
+  });
+  const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
+
+  function buildDefaultReply(enq: ResortEnquiryRecord, quoteAmt?: string, variant: 'quote' | 'alternate' | 'call' = 'quote'): string {
+    const resortName = tenant?.name || 'our resort';
+    const dateRange = `${enq.check_in_date}${enq.check_out_date ? ` to ${enq.check_out_date}` : ''}`;
+    if (variant === 'alternate') {
+      return `Namaste ${enq.guest_name}! Thank you for your ${enq.purpose} enquiry at ${resortName} (${enq.stay_wing}, ${enq.guest_count} guests). Your requested dates (${dateRange}) have limited availability—could you share flexible alternate dates so we can send our best offer?`;
+    }
+    if (variant === 'call') {
+      return `Namaste ${enq.guest_name}! We received your ${enq.purpose} enquiry at ${resortName} for ${dateRange} (${enq.stay_wing}, ${enq.guest_count} guests). What is a good time for a quick 2-minute call to customize your stay package?`;
+    }
+    const quoteLine = quoteAmt?.trim()
+      ? `\n\nIndicative Package Quote: ₹${Number(quoteAmt).toLocaleString('en-IN')}`
+      : '\n\nAvailability is open! Please reply YES and we will share the final package tariff right away.';
+    return `Namaste ${enq.guest_name}! Thank you for your ${enq.purpose} enquiry at ${resortName} for ${dateRange} (${enq.stay_wing}, ${enq.guest_count} guests).${quoteLine}`;
+  }
+
+  async function handleSendInstantReply(enq: ResortEnquiryRecord) {
+    const cleanMob = (enq.guest_mobile || '').replace(/\D/g, '');
+    if (cleanMob.length < 10) {
+      setNotification({ type: 'error', message: `No valid mobile number found for ${enq.guest_name}.` });
+      return;
+    }
+    const finalText = (replyDrafts[enq.id] ?? buildDefaultReply(enq, quoteAmounts[enq.id])).trim();
+    if (!finalText) return;
+
+    const waUrl = `https://wa.me/${cleanMob}?text=${encodeURIComponent(finalText)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+
+    if (!tenant) return;
+    setSendingReplyId(enq.id);
+    try {
+      const res = await logResortEnquiryReply({
+        tenantId: tenant.id,
+        enquiryId: enq.id,
+        guestName: enq.guest_name,
+        replyText: finalText,
+      });
+      if (res.success && res.repliedAt) {
+        setSentReplies((prev) => ({
+          ...prev,
+          [enq.id]: { text: finalText, replied_at: res.repliedAt! },
+        }));
+      }
+    } finally {
+      setSendingReplyId(null);
+    }
+  }
 
   // Reassignment Modal state
   const [isReassignModalOpen, setIsReassignModalOpen] = useState(false);
@@ -402,114 +472,384 @@ export default function BookingsListClient({
         </div>
       )}
 
-      {/* FILTER TABS */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
-        {[
-          { id: 'all', label: 'All Bookings', count: totalBookingsCount, type: 'status' },
-          { id: 'today_arrivals', label: '🛬 Arriving Today', count: todayArrivalsCount, type: 'date' },
-          { id: 'today_departures', label: '🛫 Departing Today', count: todayDeparturesCount, type: 'date' },
-          { id: 'checked_in', label: '🔴 In-House Active', count: inHouseCount, type: 'status' },
-          { id: 'pending', label: '⚠️ Pending Approval', count: pendingCount, type: 'status' },
-          { id: 'confirmed', label: '🟢 Confirmed Upcoming', count: confirmedCount, type: 'status' },
-          { id: 'checked_out', label: 'Checked Out', count: bookings.filter((b) => b.booking_status === 'checked_out').length, type: 'status' },
-          { id: 'cancelled', label: 'Cancelled', count: bookings.filter((b) => b.booking_status === 'cancelled').length, type: 'status' },
-        ].map((tab) => {
-          const isSelected =
-            tab.type === 'status'
-              ? statusFilter === tab.id && datePresetFilter === 'all'
-              : datePresetFilter === tab.id;
-
-          return (
-            <button
-              key={tab.id}
-              onClick={() => {
-                if (tab.type === 'date') {
-                  setDatePresetFilter(tab.id as 'today_arrivals' | 'today_departures');
-                  setStatusFilter('all');
-                } else {
-                  setStatusFilter(tab.id);
-                  setDatePresetFilter('all');
-                }
-              }}
-              className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 font-bold text-xs transition ${
-                isSelected
-                  ? 'bg-neutral-900 text-white shadow-xs dark:bg-white dark:text-neutral-900'
-                  : 'bg-white text-neutral-600 hover:bg-neutral-100 border border-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
+      {/* TOP-LEVEL VIEW SWITCHER: 1. ALL BOOKINGS  2. RESORT DESK ENQUIRIES (WHEN CMS INQUIRY MODE ACTIVE) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+        <div className="inline-flex rounded-2xl border border-neutral-200 bg-white p-1 shadow-2xs dark:border-neutral-800 dark:bg-neutral-900">
+          <button
+            type="button"
+            onClick={() => setActiveSection('bookings')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeSection === 'bookings' || !showEnquiriesSection
+                ? 'bg-neutral-900 text-white shadow-xs dark:bg-white dark:text-neutral-900'
+                : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
+            }`}
+          >
+            <span>All Bookings</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                activeSection === 'bookings' || !showEnquiriesSection
+                  ? 'bg-white/20 text-white dark:bg-black/20 dark:text-neutral-900'
+                  : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
               }`}
             >
-              <span>{tab.label}</span>
+              {totalBookingsCount}
+            </span>
+          </button>
+
+          {showEnquiriesSection && (
+            <button
+              type="button"
+              onClick={() => setActiveSection('enquiries')}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                activeSection === 'enquiries'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
+              }`}
+            >
+              <span>💬 Resort Desk Enquiries</span>
               <span
-                className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                  isSelected
-                    ? 'bg-white/20 text-white dark:bg-black/20 dark:text-neutral-900'
-                    : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400'
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  activeSection === 'enquiries'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                 }`}
               >
-                {tab.count}
+                {enquiries.length}
               </span>
             </button>
-          );
-        })}
+          )}
+        </div>
+
+        <span className="text-[11px] font-semibold text-neutral-500">
+          {showEnquiriesSection
+            ? 'CMS Flow: WhatsApp Enquiry Active'
+            : 'CMS Flow: Online Booking Active (Enquiries hidden)'}
+        </span>
       </div>
+
+      {/* STATUS & DATE SUB-FILTERS INSIDE ALL BOOKINGS */}
+      {(activeSection === 'bookings' || !showEnquiriesSection) && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
+          {[
+            { id: 'all', label: 'All Statuses', count: totalBookingsCount, type: 'status' },
+            { id: 'today_arrivals', label: '🛬 Arriving Today', count: todayArrivalsCount, type: 'date' },
+            { id: 'today_departures', label: '🛫 Departing Today', count: todayDeparturesCount, type: 'date' },
+            { id: 'checked_in', label: '🔴 In-House Active', count: inHouseCount, type: 'status' },
+            { id: 'pending', label: '⚠️ Pending Approval', count: pendingCount, type: 'status' },
+            { id: 'confirmed', label: '🟢 Confirmed Upcoming', count: confirmedCount, type: 'status' },
+            { id: 'checked_out', label: 'Checked Out', count: bookings.filter((b) => b.booking_status === 'checked_out').length, type: 'status' },
+            { id: 'cancelled', label: 'Cancelled', count: bookings.filter((b) => b.booking_status === 'cancelled').length, type: 'status' },
+          ].map((tab) => {
+            const isSelected =
+              tab.type === 'status'
+                ? statusFilter === tab.id && datePresetFilter === 'all'
+                : datePresetFilter === tab.id;
+
+            return (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  if (tab.type === 'date') {
+                    setDatePresetFilter(tab.id as 'today_arrivals' | 'today_departures');
+                    setStatusFilter('all');
+                  } else {
+                    setStatusFilter(tab.id);
+                    setDatePresetFilter('all');
+                  }
+                }}
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 font-bold text-xs transition ${
+                  isSelected
+                    ? 'bg-neutral-900 text-white shadow-xs dark:bg-white dark:text-neutral-900'
+                    : 'bg-white text-neutral-600 hover:bg-neutral-100 border border-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                    isSelected
+                      ? 'bg-white/20 text-white dark:bg-black/20 dark:text-neutral-900'
+                      : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* FILTER & SORT TOOLBAR */}
       <div className="flex flex-col gap-3 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between dark:border-neutral-800 dark:bg-neutral-900">
         <div className="relative flex-1">
           <input
             type="text"
-            placeholder="Search by guest name, mobile number, or booking ref ID..."
+            placeholder={
+              activeSection === 'enquiries' && showEnquiriesSection
+                ? 'Search enquiries by guest name, mobile, occasion, or stay wing...'
+                : 'Search by guest name, mobile number, or booking ref ID...'
+            }
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-xl border border-neutral-300 bg-transparent px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Sort Field Selector */}
-          <div className="flex items-center gap-1">
-            <span className="text-[11px] font-bold text-neutral-400 uppercase">Sort:</span>
-            <select
-              value={sortField}
-              onChange={(e) => setSortField(e.target.value as BookingSortField)}
-              className="rounded-xl border border-neutral-300 bg-transparent px-2.5 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
-            >
-              <option value="check_in_date">Check-In Date</option>
-              <option value="check_out_date">Check-Out Date</option>
-              <option value="created_at">Booking Created</option>
-              <option value="guest_name">Guest Name</option>
-              <option value="total_amount_inr">Folio Amount</option>
-              <option value="booking_status">Status</option>
-            </select>
-          </div>
+        {(activeSection === 'bookings' || !showEnquiriesSection) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Sort Field Selector */}
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] font-bold text-neutral-400 uppercase">Sort:</span>
+              <select
+                value={sortField}
+                onChange={(e) => setSortField(e.target.value as BookingSortField)}
+                className="rounded-xl border border-neutral-300 bg-transparent px-2.5 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
+              >
+                <option value="check_in_date">Check-In Date</option>
+                <option value="check_out_date">Check-Out Date</option>
+                <option value="created_at">Booking Created</option>
+                <option value="guest_name">Guest Name</option>
+                <option value="total_amount_inr">Folio Amount</option>
+                <option value="booking_status">Status</option>
+              </select>
+            </div>
 
-          {/* Sort Direction Toggle */}
-          <button
-            type="button"
-            onClick={() => setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-            className="rounded-xl border border-neutral-300 dark:border-neutral-700 px-2.5 py-2 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition"
-            title="Toggle Sort Order"
-          >
-            {sortDirection === 'asc' ? '▲ Asc' : '▼ Desc'}
-          </button>
-
-          {/* Clear Filters (if active) */}
-          {(search || statusFilter !== 'all' || datePresetFilter !== 'all') && (
+            {/* Sort Direction Toggle */}
             <button
               type="button"
-              onClick={() => {
-                setSearch('');
-                setStatusFilter('all');
-                setDatePresetFilter('all');
-              }}
-              className="rounded-xl px-2.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+              onClick={() => setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+              className="rounded-xl border border-neutral-300 dark:border-neutral-700 px-2.5 py-2 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition"
+              title="Toggle Sort Order"
             >
-              Reset
+              {sortDirection === 'asc' ? '▲ Asc' : '▼ Desc'}
             </button>
-          )}
-        </div>
+
+            {/* Clear Filters (if active) */}
+            {(search || statusFilter !== 'all' || datePresetFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('all');
+                  setDatePresetFilter('all');
+                }}
+                className="rounded-xl px-2.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* BOOKINGS TABLE */}
+      {/* RESORT DESK ENQUIRIES VIEW OR BOOKINGS TABLE */}
+      {showEnquiriesSection && activeSection === 'enquiries' ? (
+        <div className="rounded-2xl border border-neutral-200 bg-white shadow-xs overflow-hidden dark:border-neutral-800 dark:bg-neutral-900">
+          <div className="border-b border-neutral-100 bg-emerald-50/60 px-5 py-3.5 dark:border-neutral-800 dark:bg-emerald-950/20">
+            <h2 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+              Resort Desk Enquiries &amp; Instant WhatsApp Reply
+            </h2>
+            <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+              Compose and dispatch custom availability or quote replies directly to the customer&apos;s WhatsApp from here.
+            </p>
+          </div>
+          {enquiries.length > 0 ? (
+            <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+              {enquiries
+                .filter((enq) => {
+                  if (!search.trim()) return true;
+                  const q = search.toLowerCase();
+                  return (
+                    enq.guest_name.toLowerCase().includes(q) ||
+                    (enq.guest_mobile || '').includes(q) ||
+                    enq.purpose.toLowerCase().includes(q) ||
+                    enq.stay_wing.toLowerCase().includes(q)
+                  );
+                })
+                .map((enq) => {
+                  const cleanMob = (enq.guest_mobile || '').replace(/\D/g, '');
+                  const quoteAmt = quoteAmounts[enq.id] || '';
+                  const draftText = replyDrafts[enq.id] ?? buildDefaultReply(enq, quoteAmt);
+                  const lastReply = sentReplies[enq.id];
+
+                  return (
+                    <div
+                      key={enq.id}
+                      className="p-5 space-y-4 hover:bg-neutral-50/40 dark:hover:bg-neutral-800/20"
+                    >
+                      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                        <div className="space-y-1.5 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-neutral-900 dark:text-neutral-100">
+                              {enq.guest_name}
+                            </span>
+                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                              {enq.purpose}
+                            </span>
+                            <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-[10px] font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
+                              {enq.source === 'timeline_wizard' ? '5-Step Planner' : 'Homepage Builder'}
+                            </span>
+                            {lastReply && (
+                              <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold text-sky-800 dark:bg-sky-950 dark:text-sky-300">
+                                ✓ Replied{' '}
+                                {new Date(lastReply.replied_at).toLocaleString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            )}
+                            <span className="text-[11px] text-neutral-400">
+                              {new Date(enq.created_at).toLocaleString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+
+                          <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                            Stay: {enq.stay_wing} • Dates: {enq.check_in_date}
+                            {enq.check_out_date ? ` → ${enq.check_out_date}` : ''} • {enq.guest_count} Guests
+                            {enq.meal_plan_code ? ` • Plan: ${enq.meal_plan_code}` : ''}
+                          </p>
+
+                          {(enq.selected_meals.length > 0 ||
+                            enq.selected_activities.length > 0 ||
+                            (enq.event_addons && enq.event_addons.length > 0)) && (
+                            <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                              {enq.selected_meals.length > 0 &&
+                                `Meals: ${enq.selected_meals.map((m) => `${m.quantity}× ${m.name}`).join(', ')}  `}
+                              {enq.selected_activities.length > 0 &&
+                                `Activities: ${enq.selected_activities.map((a) => `${a.title} (${a.participants} pax)`).join(', ')}  `}
+                              {enq.event_addons &&
+                                enq.event_addons.length > 0 &&
+                                `Zones: ${enq.event_addons.join(', ')}`}
+                            </p>
+                          )}
+
+                          {(enq.pets || enq.wheelchair || enq.notes) && (
+                            <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                              {enq.pets ? '🐾 Pets  ' : ''}
+                              {enq.wheelchair ? '♿ Wheelchair Access  ' : ''}
+                              {enq.notes ? `Note: ${enq.notes}` : ''}
+                            </p>
+                          )}
+                        </div>
+
+                        {enq.guest_mobile && (
+                          <a
+                            href={`tel:${enq.guest_mobile}`}
+                            className="shrink-0 rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
+                          >
+                            📞 {enq.guest_mobile}
+                          </a>
+                        )}
+                      </div>
+
+                      {/* UPFRONT INSTANT WHATSAPP REPLY COMPOSER */}
+                      <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-3.5 space-y-2.5 dark:border-neutral-800 dark:bg-neutral-800/40">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 mr-1">
+                              Instant Reply:
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [enq.id]: buildDefaultReply(enq, quoteAmt, 'quote'),
+                                }))
+                              }
+                              className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-700 hover:bg-emerald-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+                            >
+                              ✓ Availability &amp; Quote
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [enq.id]: buildDefaultReply(enq, quoteAmt, 'alternate'),
+                                }))
+                              }
+                              className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-700 hover:bg-amber-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+                            >
+                              📅 Suggest Alternate Dates
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [enq.id]: buildDefaultReply(enq, quoteAmt, 'call'),
+                                }))
+                              }
+                              className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-700 hover:bg-sky-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+                            >
+                              📞 Request Call Time
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-semibold text-neutral-500">Quote ₹</span>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="Optional"
+                              value={quoteAmt}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setQuoteAmounts((prev) => ({ ...prev, [enq.id]: val }));
+                                setReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [enq.id]: buildDefaultReply(enq, val, 'quote'),
+                                }));
+                              }}
+                              className="w-24 rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2.5">
+                          <textarea
+                            rows={2}
+                            value={draftText}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({ ...prev, [enq.id]: e.target.value }))
+                            }
+                            className="flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                          />
+                          <button
+                            type="button"
+                            disabled={cleanMob.length < 10 || sendingReplyId === enq.id}
+                            onClick={() => handleSendInstantReply(enq)}
+                            className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:brightness-95 disabled:opacity-50"
+                          >
+                            <span>
+                              {sendingReplyId === enq.id
+                                ? 'Opening...'
+                                : cleanMob.length >= 10
+                                ? 'Send to Customer WhatsApp →'
+                                : 'No Mobile Number'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          ) : (
+            <div className="py-12 text-center text-xs text-neutral-400">
+              No guest callback or timeline enquiries logged yet. Any inquiry submitted from your homepage will appear here.
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="rounded-2xl border border-neutral-200 bg-white shadow-xs overflow-hidden dark:border-neutral-800 dark:bg-neutral-900">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -861,6 +1201,7 @@ export default function BookingsListClient({
           </table>
         </div>
       </div>
+      )}
 
       {/* ROOM REASSIGNMENT MODAL */}
       {isReassignModalOpen && reassigningBooking && (

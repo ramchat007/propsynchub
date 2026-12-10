@@ -20,6 +20,8 @@ const TABLE_BADGES: Record<string, { label: string; color: string }> = {
   bookings: { label: 'Bookings', color: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300' },
   incidental_charges: { label: 'Incidentals', color: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300' },
   rooms: { label: 'Rooms', color: 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300' },
+  whatsapp_enquiries: { label: 'Resort Desk Enquiries', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' },
+  whatsapp_enquiry_replies: { label: 'Enquiry Replies', color: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300' },
 };
 
 export default function AuditLogsClient({ initialLogs, tenantName }: AuditLogsClientProps) {
@@ -32,9 +34,10 @@ export default function AuditLogsClient({ initialLogs, tenantName }: AuditLogsCl
   const [inspectedLog, setInspectedLog] = useState<AuditLog | null>(null);
 
   const filteredLogs = logs.filter((log) => {
+    const recId = (log.record_id || '').toLowerCase();
     const matchesSearch =
-      log.record_id.toLowerCase().includes(search.toLowerCase()) ||
-      log.table_name.toLowerCase().includes(search.toLowerCase()) ||
+      recId.includes(search.toLowerCase()) ||
+      (log.table_name || '').toLowerCase().includes(search.toLowerCase()) ||
       (log.user_profile?.full_name?.toLowerCase() || '').includes(search.toLowerCase()) ||
       (log.user_profile?.mobile_number || '').includes(search) ||
       (log.user_id || '').includes(search);
@@ -97,6 +100,7 @@ export default function AuditLogsClient({ initialLogs, tenantName }: AuditLogsCl
               <option value="bookings">Bookings (Status &amp; Dates)</option>
               <option value="incidental_charges">Incidental Charges (Ledger)</option>
               <option value="rooms">Rooms</option>
+              <option value="whatsapp_enquiries">Resort Desk Enquiries</option>
             </select>
           </div>
 
@@ -196,7 +200,7 @@ export default function AuditLogsClient({ initialLogs, tenantName }: AuditLogsCl
 
                       {/* Record ID */}
                       <td className="py-3.5 px-4 font-mono text-[11px] text-neutral-600 dark:text-neutral-400">
-                        {log.table_name === 'bookings' ? (
+                        {log.table_name === 'bookings' && log.record_id ? (
                           <Link
                             href={`/bookings/${log.record_id}`}
                             className="font-bold text-indigo-600 hover:underline dark:text-indigo-400"
@@ -204,7 +208,7 @@ export default function AuditLogsClient({ initialLogs, tenantName }: AuditLogsCl
                             #{log.record_id.slice(0, 8).toUpperCase()} →
                           </Link>
                         ) : (
-                          <span>{log.record_id.slice(0, 12)}...</span>
+                          <span>{(log.record_id || '—').slice(0, 12)}...</span>
                         )}
                       </td>
 

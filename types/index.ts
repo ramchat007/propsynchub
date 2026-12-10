@@ -29,6 +29,260 @@ export interface ModuleEntitlements {
   digital_guest_portal: boolean;
 }
 
+export type BookingMode = 'whatsapp_enquiry' | 'online_booking';
+export type HomepageTemplateId = 'classic_boutique' | 'tropical_agro_events' | 'luxury_villa_retreat';
+export type StaysSourceMode = 'inventory_sync' | 'cms_manual';
+
+export interface CmsSectionVisibility {
+  intent_router: boolean;
+  trust_strip: boolean;
+  stays_matrix_view: boolean;
+  events_hub: boolean;
+  spatial_blueprint: boolean;
+  dine_play_explore: boolean;
+  cultural_landmark: boolean;
+  connectivity: boolean;
+  gallery: boolean;
+  activities: boolean;
+  reviews: boolean;
+  inquiry_builder: boolean;
+}
+
+export interface CmsCategoryEnrichment {
+  category_id: string;
+  filter_label?: string;
+  badge_primary?: string;
+  badge_secondary?: string;
+  subtitle?: string;
+  feature_tags?: string[];
+  matrix_best_use?: string;
+  cta_label?: string;
+  custom_image_url?: string;
+  is_highlighted?: boolean;
+  is_visible?: boolean;
+}
+
+export interface CmsCustomSection {
+  id: string;
+  layout: 'split' | 'cards' | 'banner';
+  eyebrow: string;
+  title: string;
+  description: string;
+  image_url?: string;
+  bullets: string[];
+  cta_label?: string;
+  cta_href?: string;
+  is_visible: boolean;
+}
+
+export interface CmsNavLink {
+  id: string;
+  label: string;
+  href: string;
+}
+
+export interface CmsIntentOption {
+  id: string;
+  label: string;
+  icon: 'home' | 'heart' | 'briefcase' | 'sun';
+  target_section: 'stays' | 'events';
+  event_tab?: 'wedding' | 'corporate' | 'wellness';
+  purpose_value: string;
+  default_guests: number;
+  default_stay: string;
+}
+
+export interface CmsTrustBadge {
+  id: string;
+  icon: 'clock' | 'shield' | 'smile' | 'users';
+  title: string;
+  subtitle: string;
+}
+
+export interface CmsStayWing {
+  id: string;
+  filter_key: string; // e.g., 'villa', 'deluxe', 'standard', 'dorm'
+  filter_label: string; // e.g., 'The Cozy House Villa (12 Pax)'
+  title: string;
+  badge_primary: string;
+  badge_secondary: string;
+  capacity_badge: string;
+  subtitle: string;
+  description: string;
+  image_url: string;
+  fallback_text?: string;
+  feature_tags: string[];
+  cta_label: string;
+  inquiry_value: string;
+  // Capacity Matrix Table fields
+  matrix_inventory: string;
+  matrix_capacity_per_unit: string;
+  matrix_total_pax: string;
+  matrix_best_use: string;
+  indicative_price_inr?: number;
+  is_highlighted?: boolean;
+  is_visible?: boolean;
+}
+
+export interface CmsEventTabFeature {
+  id: string;
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  highlight?: boolean;
+}
+
+export interface CmsEventTab {
+  id: 'wedding' | 'corporate' | 'wellness';
+  tab_label: string;
+  pill_text: string;
+  headline: string;
+  description: string;
+  layout_type: 'grid' | 'zoning_rows' | 'bullets';
+  features: CmsEventTabFeature[];
+  zoning_heading?: string;
+  cta_label: string;
+  purpose_value: string;
+  image_url: string;
+  image_overlay_title: string;
+  image_overlay_text: string;
+}
+
+export interface CmsPropertyZone {
+  id: string;
+  zone_number: string;
+  title: string;
+  summary: string;
+  detail_title: string;
+  detail_description: string;
+  is_highlighted?: boolean;
+}
+
+export interface CmsExperienceCard {
+  id: string;
+  icon: 'pool' | 'sports' | 'adventure';
+  title: string;
+  description: string;
+  bullets?: string[];
+  tags?: string[];
+  distance_items?: Array<{ label: string; distance: string }>;
+}
+
+export interface CmsConnectivityCard {
+  id: string;
+  title: string;
+  subtitle: string;
+  items: Array<{ label: string; sublabel: string; value: string }>;
+}
+
+export interface HomepageCmsConfig {
+  template_id: HomepageTemplateId;
+  booking_mode: BookingMode;
+  stays_source: StaysSourceMode;
+  section_visibility: CmsSectionVisibility;
+  category_enrichments: Record<string, CmsCategoryEnrichment>;
+  custom_sections: CmsCustomSection[];
+  theme: {
+    sahyadri_dark: string;
+    sahyadri: string;
+    terracotta: string;
+    sand: string;
+    lagoon: string;
+  };
+  brand: {
+    display_name: string;
+    location_subtitle: string;
+    show_guest_portal_btn: boolean;
+    cta_label: string;
+    nav_links: CmsNavLink[];
+  };
+  hero: {
+    location_pill: string;
+    headline: string;
+    subheadline: string;
+    background_image_url: string;
+    intent_eyebrow: string;
+    intent_heading: string;
+    intents: CmsIntentOption[];
+  };
+  trust_strip: CmsTrustBadge[];
+  stays_section: {
+    eyebrow: string;
+    headline: string;
+    description: string;
+    all_filter_label: string;
+    wings: CmsStayWing[];
+  };
+  events_section: {
+    eyebrow: string;
+    headline: string;
+    description: string;
+    tabs: CmsEventTab[];
+    blueprint_eyebrow: string;
+    blueprint_headline: string;
+    blueprint_helper: string;
+    zones: CmsPropertyZone[];
+  };
+  experiences_section: {
+    eyebrow: string;
+    headline: string;
+    lakefront_badge: string;
+    lakefront_eyebrow: string;
+    lakefront_headline: string;
+    lakefront_description: string;
+    lakefront_image_url: string;
+    lakefront_highlights: Array<{ title: string; subtitle: string }>;
+    cards: CmsExperienceCard[];
+    landmark_badge: string;
+    landmark_title: string;
+    landmark_description: string;
+    landmark_tag: string;
+    show_gallery_section?: boolean;
+    show_activities_section?: boolean;
+    show_reviews_section?: boolean;
+  };
+  connectivity_section: {
+    eyebrow: string;
+    headline: string;
+    description: string;
+    road_title: string;
+    road_subtitle: string;
+    road_items: Array<{ title: string; subtitle: string; time_badge: string }>;
+    rail_title: string;
+    rail_subtitle: string;
+    rail_stations: Array<{ distance: string; station: string; drive_time: string }>;
+    show_google_map?: boolean;
+  };
+  inquiry_section: {
+    eyebrow: string;
+    headline: string;
+    description: string;
+    purposes: Array<{ label: string; value: string }>;
+    stay_options: Array<{ label: string; value: string }>;
+    slider_min: number;
+    slider_max: number;
+    slider_default: number;
+    slider_labels: string[];
+    pets_label: string;
+    wheelchair_label: string;
+    whatsapp_intro: string;
+    show_meal_plans?: boolean;
+    show_timeline_cta: boolean;
+    timeline_cta_label: string;
+  };
+  footer: {
+    brand_title: string;
+    brand_subtitle: string;
+    address_line: string;
+    quick_links_title: string;
+    quick_links: Array<{ label: string; href: string }>;
+    highlights_title: string;
+    highlights: string[];
+    copyright_text: string;
+    tagline_right: string;
+  };
+}
+
 export interface TenantSettings {
   payment_policy?: PaymentPolicy;
   advance_percentage?: number; // e.g. 50 for 50% advance
@@ -38,6 +292,7 @@ export interface TenantSettings {
   subscription?: TenantSubscription;
   admin_emails?: string[];
   module_entitlements?: ModuleEntitlements;
+  homepage_cms?: HomepageCmsConfig;
   [key: string]: unknown;
 }
 
@@ -77,6 +332,8 @@ export interface RoomCategory {
   extra_pax_price_inr: number;
   max_adults: number;
   max_children: number;
+  max_total_guests?: number;
+  weekend_price_inr?: number;
   amenities: string[];
   created_at: string;
   updated_at: string;
@@ -1043,5 +1300,33 @@ export interface SalesRegisterExport {
     total_collected_inr: number;
     total_pending_inr: number;
   };
+}
+
+export interface ResortEnquiryRecord {
+  id: string;
+  purpose: string;
+  stay_wing: string;
+  check_in_date: string;
+  check_out_date: string | null;
+  guest_count: number;
+  adults: number;
+  children: number;
+  pets: boolean;
+  wheelchair: boolean;
+  guest_name: string;
+  guest_mobile: string | null;
+  guest_email: string | null;
+  meal_plan_code: string | null;
+  selected_meals: Array<{ name: string; quantity: number; price_inr: number }>;
+  selected_activities: Array<{ title: string; participants: number; price_inr: number; preferred_date?: string }>;
+  event_addons?: string[];
+  indicative_estimate_inr?: number | null;
+  notes: string | null;
+  source: string;
+  created_at: string;
+  last_reply?: {
+    text: string;
+    replied_at: string;
+  } | null;
 }
 

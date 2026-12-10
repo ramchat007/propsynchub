@@ -1,7 +1,9 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
+import { createAdminClient } from '@/lib/supabase';
+import { getAuthenticatedAdminContext } from '@/lib/auth/admin-guard';
 import { RoomStatus, RoomBlock, RoomBlockType, SeasonalPricingRule, PricingRuleType } from '@/types';
 import { validateMaintenanceBlockSafety } from '@/lib/maintenance-engine';
 
@@ -13,28 +15,45 @@ export interface ActionResponse<T = unknown> {
 }
 
 /**
- * Helper to authenticate and verify user tenant context for server mutations
+ * Extracts a human-readable message from standard Errors and Supabase/PostgREST error objects.
+ */
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === 'object') {
+    const maybeErr = err as { code?: unknown; message?: unknown; details?: unknown };
+    if (maybeErr.code === '23505') {
+      return 'A record with this name already exists for this resort.';
+    }
+    if (typeof maybeErr.message === 'string' && maybeErr.message.trim()) {
+      return maybeErr.message;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Helper to authenticate and verify user tenant context for server mutations.
+ * Uses getAuthenticatedAdminContext() + createAdminClient() so superadmins,
+ * tenant admins, and authorized managers can operate within their active tenant
+ * without being blocked by mismatched profile RLS checks.
  */
 async function getAuthenticatedAdminTenant(tenantId: string) {
-  const supabase = await createServerSupabaseClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const auth = await getAuthenticatedAdminContext();
 
-  if (authError || !user) {
-    throw new Error('Unauthorized: Please log in to perform this operation.');
+  if (!auth.authorized || !auth.user) {
+    throw new Error(auth.error || 'Unauthorized: Please log in to perform this operation.');
   }
 
-  // Verify that the user belongs to the requested tenant or has admin privileges
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('tenant_id, role')
-    .eq('id', user.id)
-    .single();
-
-  if (profile && profile.tenant_id && profile.tenant_id !== tenantId) {
+  if (auth.role !== 'superadmin' && auth.tenantId !== tenantId) {
     throw new Error('Access denied: You do not have permissions for this tenant.');
   }
 
-  return { supabase, user, profile };
+  const adminDb = createAdminClient();
+  return {
+    supabase: adminDb,
+    user: auth.user,
+    profile: { tenant_id: auth.tenantId, role: auth.role },
+  };
 }
 
 /**
@@ -145,6 +164,7 @@ export async function addRoomCategory(formData: FormData): Promise<ActionRespons
 
         revalidatePath('/dashboard');
         revalidatePath('/inventory');
+        revalidateTag(`showcase:${tenantId}`);
         return {
           success: true,
           message: `Category "${name}" created successfully.`,
@@ -155,14 +175,14 @@ export async function addRoomCategory(formData: FormData): Promise<ActionRespons
 
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
+    revalidateTag(`showcase:${tenantId}`);
     return {
       success: true,
       message: `Category "${name}" created successfully.`,
       data: category,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to create room category.';
-    return { success: false, error: message };
+    return { success: false, error: extractErrorMessage(err, 'Failed to create room category.') };
   }
 }
 
@@ -176,14 +196,34 @@ export async function editRoomCategory(formData: FormData): Promise<ActionRespon
     const name = formData.get('name')?.toString()?.trim();
     const description = formData.get('description')?.toString()?.trim() || null;
     const basePrice = parseFloat(formData.get('basePrice')?.toString() || '0');
-    const extraPaxPrice = parseFloat(formData.get('extraPaxPrice')?.toString() || '0');
-    const weekendPrice = parseFloat(formData.get('weekendPrice')?.toString() || (basePrice * 1.2).toString());
-    const extraAdultPrice = parseFloat(formData.get('extraAdultPrice')?.toString() || (extraPaxPrice || 1000).toString());
-    const extraChildPrice = parseFloat(formData.get('extraChildPrice')?.toString() || (extraAdultPrice * 0.5).toString());
-    const baseAdults = parseInt(formData.get('baseAdults')?.toString() || '2', 10);
-    const maxAdults = parseInt(formData.get('maxAdults')?.toString() || '2', 10);
-    const maxChildren = parseInt(formData.get('maxChildren')?.toString() || '0', 10);
-    const maxTotalGuests = parseInt(formData.get('maxTotalGuests')?.toString() || (maxAdults + maxChildren).toString(), 10);
+    const parsedExtraPax = parseFloat(formData.get('extraPaxPrice')?.toString() || '0');
+    const extraPaxPrice = Number.isFinite(parsedExtraPax) ? Math.max(0, parsedExtraPax) : 0;
+
+    const rawWeekend = formData.get('weekendPrice')?.toString();
+    const parsedWeekend = rawWeekend !== undefined && rawWeekend !== '' ? parseFloat(rawWeekend) : NaN;
+    const weekendPrice = Number.isFinite(parsedWeekend) ? Math.max(0, parsedWeekend) : null;
+
+    const rawExtraAdult = formData.get('extraAdultPrice')?.toString();
+    const parsedExtraAdult = rawExtraAdult !== undefined && rawExtraAdult !== '' ? parseFloat(rawExtraAdult) : extraPaxPrice;
+    const extraAdultPrice = Number.isFinite(parsedExtraAdult) ? Math.max(0, parsedExtraAdult) : extraPaxPrice;
+
+    const rawExtraChild = formData.get('extraChildPrice')?.toString();
+    const parsedExtraChild = rawExtraChild !== undefined && rawExtraChild !== '' ? parseFloat(rawExtraChild) : Math.round(extraAdultPrice * 0.5);
+    const extraChildPrice = Number.isFinite(parsedExtraChild) ? Math.max(0, parsedExtraChild) : Math.round(extraAdultPrice * 0.5);
+
+    const parsedMaxAdults = parseInt(formData.get('maxAdults')?.toString() || '2', 10);
+    const maxAdults = Number.isFinite(parsedMaxAdults) ? Math.max(1, parsedMaxAdults) : 2;
+
+    const parsedMaxChildren = parseInt(formData.get('maxChildren')?.toString() || '0', 10);
+    const maxChildren = Number.isFinite(parsedMaxChildren) ? Math.max(0, parsedMaxChildren) : 0;
+
+    const parsedMaxTotal = parseInt(
+      formData.get('maxTotalGuests')?.toString() || String(maxAdults + maxChildren),
+      10
+    );
+    const maxTotalGuests = Number.isFinite(parsedMaxTotal)
+      ? Math.max(1, parsedMaxTotal)
+      : maxAdults + maxChildren;
 
     if (!categoryId || !tenantId) return { success: false, error: 'Category ID and Tenant ID are required.' };
     if (!name) return { success: false, error: 'Category name is required.' };
@@ -196,58 +236,90 @@ export async function editRoomCategory(formData: FormData): Promise<ActionRespon
       description,
       base_price_inr: basePrice,
       extra_pax_price_inr: extraPaxPrice,
-      weekend_price_inr: isNaN(weekendPrice) ? null : weekendPrice,
-      extra_adult_price_inr: isNaN(extraAdultPrice) ? 1000 : extraAdultPrice,
-      extra_child_price_inr: isNaN(extraChildPrice) ? 500 : extraChildPrice,
-      base_adults: baseAdults,
+      weekend_price_inr: weekendPrice,
+      extra_adult_price_inr: extraAdultPrice,
+      extra_child_price_inr: extraChildPrice,
       max_adults: maxAdults,
       max_children: maxChildren,
       max_total_guests: maxTotalGuests,
       updated_at: new Date().toISOString(),
     };
 
-    let updatedCat = null;
-    const { data: catData, error: updateError } = await supabase
-      .from('room_categories')
-      .update(updatePayload)
-      .eq('id', categoryId)
-      .eq('tenant_id', tenantId)
-      .select()
-      .single();
+    if (formData.has('baseAdults')) {
+      const parsedBaseAdults = parseInt(formData.get('baseAdults')?.toString() || '2', 10);
+      if (Number.isFinite(parsedBaseAdults) && parsedBaseAdults >= 1) {
+        updatePayload.base_adults = parsedBaseAdults;
+      }
+    }
 
-    if (updateError) {
-      // Fallback with standard columns
-      const fallbackUpdate = await supabase
+    let updatedCat = null;
+    let resolvedCategoryId = categoryId;
+
+    if (categoryId.startsWith('virtual-')) {
+      const virtualTypeName = categoryId.slice('virtual-'.length);
+      const { data: insertedCat, error: insertErr } = await supabase
         .from('room_categories')
-        .update({
-          name,
-          description,
-          base_price_inr: basePrice,
-          extra_pax_price_inr: extraPaxPrice,
-          max_adults: maxAdults,
-          max_children: maxChildren,
-          updated_at: new Date().toISOString(),
+        .insert({
+          tenant_id: tenantId,
+          amenities: [],
+          ...updatePayload,
         })
+        .select()
+        .single();
+
+      if (insertErr) throw insertErr;
+      updatedCat = insertedCat;
+      resolvedCategoryId = insertedCat.id;
+
+      await supabase
+        .from('rooms')
+        .update({ category_id: resolvedCategoryId, room_type: name })
+        .eq('tenant_id', tenantId)
+        .eq('room_type', virtualTypeName);
+    } else {
+      const { data: catData, error: updateError } = await supabase
+        .from('room_categories')
+        .update(updatePayload)
         .eq('id', categoryId)
         .eq('tenant_id', tenantId)
         .select()
         .single();
 
-      if (fallbackUpdate.error) throw fallbackUpdate.error;
-      updatedCat = fallbackUpdate.data;
-    } else {
-      updatedCat = catData;
-    }
+      if (updateError) {
+        // Fallback with standard columns if extended columns are missing in an older schema
+        const fallbackUpdate = await supabase
+          .from('room_categories')
+          .update({
+            name,
+            description,
+            base_price_inr: basePrice,
+            extra_pax_price_inr: extraPaxPrice,
+            max_adults: maxAdults,
+            max_children: maxChildren,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', categoryId)
+          .eq('tenant_id', tenantId)
+          .select()
+          .single();
 
-    // Synchronize room_type name on rooms belonging to this category
-    await supabase
-      .from('rooms')
-      .update({ room_type: name })
-      .eq('category_id', categoryId)
-      .eq('tenant_id', tenantId);
+        if (fallbackUpdate.error) throw fallbackUpdate.error;
+        updatedCat = fallbackUpdate.data;
+      } else {
+        updatedCat = catData;
+      }
+
+      // Synchronize room_type name on rooms belonging to this category
+      await supabase
+        .from('rooms')
+        .update({ room_type: name })
+        .eq('category_id', resolvedCategoryId)
+        .eq('tenant_id', tenantId);
+    }
 
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
+    revalidateTag(`showcase:${tenantId}`);
 
     return {
       success: true,
@@ -255,8 +327,7 @@ export async function editRoomCategory(formData: FormData): Promise<ActionRespon
       data: updatedCat,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to update room category.';
-    return { success: false, error: message };
+    return { success: false, error: extractErrorMessage(err, 'Failed to update room category.') };
   }
 }
 
@@ -294,14 +365,14 @@ export async function deleteRoomCategory(categoryId: string, tenantId: string): 
 
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
+    revalidateTag(`showcase:${tenantId}`);
 
     return {
       success: true,
       message: 'Room category removed successfully.',
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to delete room category.';
-    return { success: false, error: message };
+    return { success: false, error: extractErrorMessage(err, 'Failed to delete room category.') };
   }
 }
 
@@ -377,14 +448,14 @@ export async function addRoom(formData: FormData): Promise<ActionResponse> {
 
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
+    revalidateTag(`showcase:${tenantId}`);
     return {
       success: true,
       message: `Room "${name}" added to inventory.`,
       data: room,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to add room.';
-    return { success: false, error: message };
+    return { success: false, error: extractErrorMessage(err, 'Failed to add room.') };
   }
 }
 
@@ -473,6 +544,7 @@ export async function editRoomUnit(formData: FormData): Promise<ActionResponse> 
 
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
+    revalidateTag(`showcase:${tenantId}`);
 
     return {
       success: true,
@@ -480,8 +552,7 @@ export async function editRoomUnit(formData: FormData): Promise<ActionResponse> 
       data: updatedRoom,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to edit room unit.';
-    return { success: false, error: message };
+    return { success: false, error: extractErrorMessage(err, 'Failed to edit room unit.') };
   }
 }
 
@@ -521,14 +592,14 @@ export async function deleteRoomUnit(roomId: string, tenantId: string): Promise<
 
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
+    revalidateTag(`showcase:${tenantId}`);
 
     return {
       success: true,
       message: 'Room unit removed from inventory.',
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to delete room unit.';
-    return { success: false, error: message };
+    return { success: false, error: extractErrorMessage(err, 'Failed to delete room unit.') };
   }
 }
 
@@ -614,14 +685,14 @@ export async function updateRoomStatus(
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
     revalidatePath('/calendar');
+    revalidateTag(`showcase:${tenantId}`);
     return {
       success: true,
       message: `Room status updated to "${newStatus.toUpperCase()}".`,
       data: updatedRoom,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to update room status.';
-    return { success: false, error: message };
+    return { success: false, error: extractErrorMessage(err, 'Failed to update room status.') };
   }
 }
 
@@ -702,6 +773,8 @@ export async function updateRoomPricing(
     }
 
     revalidatePath('/dashboard');
+    revalidatePath('/inventory');
+    revalidateTag(`showcase:${tenantId}`);
     return {
       success: true,
       message: `Pricing updated to ₹${basePrice.toLocaleString()}${
@@ -709,8 +782,7 @@ export async function updateRoomPricing(
       }.`,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to update pricing.';
-    return { success: false, error: message };
+    return { success: false, error: extractErrorMessage(err, 'Failed to update pricing.') };
   }
 }
 
@@ -933,6 +1005,7 @@ export async function createRoomBlock(formData: FormData): Promise<ActionRespons
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
     revalidatePath('/calendar');
+    revalidateTag(`showcase:${tenantId}`);
 
     return {
       success: true,
@@ -1026,6 +1099,7 @@ export async function resolveRoomBlock(formData: FormData): Promise<ActionRespon
     revalidatePath('/dashboard');
     revalidatePath('/inventory');
     revalidatePath('/calendar');
+    revalidateTag(`showcase:${tenantId}`);
 
     return {
       success: true,

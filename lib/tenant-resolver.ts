@@ -12,7 +12,7 @@ export const DEFAULT_DEMO_TENANT: Tenant = {
   name: 'Raigad Tropical',
   subdomain: 'raigad-tropical',
   custom_domain: 'raigadtropical.in',
-  contact_email: 'stay@raigadtropical.com',
+  contact_email: 'stay@raigadtropical.in',
   contact_phone: '+91 98201 60376',
   is_active: true,
   created_at: '2026-10-05T13:51:12.386Z',

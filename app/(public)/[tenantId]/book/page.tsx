@@ -1,8 +1,12 @@
 import React, { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
+import { createAdminClient } from '@/lib/supabase';
 import { resolveTenantFromParam } from '@/lib/tenant-resolver';
 import BookingInterfaceClient from '@/components/public/BookingInterfaceClient';
+import { getRestaurantMenu } from '@/app/actions/restaurant';
+import { getResortActivities } from '@/app/actions/activities';
+import { Room, RoomCategory } from '@/types';
 export const dynamic = 'force-dynamic';
 
 interface BookingPageProps {
@@ -43,6 +47,31 @@ export default async function TenantBookingPage({ params }: BookingPageProps) {
     };
   }
 
+  const adminDb = createAdminClient();
+  const [menuRes, actRes, catRes, roomsRes] = await Promise.all([
+    getRestaurantMenu(tenant.id),
+    getResortActivities(tenant.id),
+    adminDb
+      .from('room_categories')
+      .select('*')
+      .eq('tenant_id', tenant.id)
+      .order('created_at', { ascending: true }),
+    adminDb
+      .from('rooms')
+      .select('*')
+      .eq('tenant_id', tenant.id)
+      .order('created_at', { ascending: true }),
+  ]);
+
+  const restaurantCategories =
+    menuRes.success && menuRes.data ? menuRes.data.categories : [];
+  const restaurantItems =
+    menuRes.success && menuRes.data ? menuRes.data.items : [];
+  const activities =
+    actRes.success && actRes.data ? actRes.data : [];
+  const roomCategories = (catRes.data as unknown as RoomCategory[]) || [];
+  const rooms = (roomsRes.data as unknown as Room[]) || [];
+
   return (
     <Suspense
       fallback={
@@ -55,6 +84,11 @@ export default async function TenantBookingPage({ params }: BookingPageProps) {
         tenant={tenant}
         tenantParam={decodedTenantParam}
         initialUser={initialUser}
+        restaurantCategories={restaurantCategories}
+        restaurantItems={restaurantItems}
+        activities={activities}
+        roomCategories={roomCategories}
+        rooms={rooms}
       />
     </Suspense>
   );
