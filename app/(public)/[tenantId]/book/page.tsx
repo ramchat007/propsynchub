@@ -1,8 +1,10 @@
 import React, { Suspense } from 'react';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
 import { createAdminClient } from '@/lib/supabase';
 import { resolveTenantFromParam } from '@/lib/tenant-resolver';
+import { resolveHomepageCmsConfig } from '@/lib/homepage-cms-defaults';
 import BookingInterfaceClient from '@/components/public/BookingInterfaceClient';
 import { getRestaurantMenu } from '@/app/actions/restaurant';
 import { getResortActivities } from '@/app/actions/activities';
@@ -13,6 +15,25 @@ interface BookingPageProps {
   params: Promise<{
     tenantId: string;
   }>;
+}
+
+export async function generateMetadata({ params }: BookingPageProps): Promise<Metadata> {
+  const { tenantId } = await params;
+  const tenant = await resolveTenantFromParam(decodeURIComponent(tenantId));
+  if (!tenant) {
+    return { title: 'Booking' };
+  }
+  const cms = resolveHomepageCmsConfig(tenant);
+  const title = `Book / Inquire — ${cms.brand.display_name || tenant.name}`;
+  const description =
+    cms.seo?.description?.trim() ||
+    `Check room availability and send an instant booking inquiry to ${tenant.name}.`;
+
+  return {
+    title,
+    description,
+    icons: tenant.logo_url ? { icon: tenant.logo_url, apple: tenant.logo_url } : undefined,
+  };
 }
 
 export default async function TenantBookingPage({ params }: BookingPageProps) {

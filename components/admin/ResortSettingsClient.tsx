@@ -3,7 +3,7 @@
 import React, { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { Tenant } from '@/types';
-import { updateResortGeneralSettings, UpdateResortGeneralSettingsPayload } from '@/app/actions/tenant';
+import { updateResortGeneralSettings, UpdateResortGeneralSettingsPayload, uploadBrandLogo } from '@/app/actions/tenant';
 import { saveTenantRazorpayKeys } from '@/app/actions/payment';
 import { ToastContainer, ToastMessage } from './Toast';
 import { parseAddressObj } from '@/lib/utils';
@@ -60,6 +60,7 @@ export default function ResortSettingsClient({
   const [contactEmail, setContactEmail] = useState(tenant.contact_email || '');
   const [contactPhone, setContactPhone] = useState(tenant.contact_phone || (settings.contact_phone as string) || '');
   const [logoUrl, setLogoUrl] = useState(tenant.logo_url || '');
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [primaryColor, setPrimaryColor] = useState((settings.primary_color_hex as string) || '#059669');
   const [gstin, setGstin] = useState((settings.gstin as string) || '');
   const [pan, setPan] = useState((settings.pan as string) || '');
@@ -329,15 +330,52 @@ export default function ResortSettingsClient({
 
               <div>
                 <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  Logo URL (Asset Link)
+                  Resort Logo (Upload or Asset URL)
                 </label>
-                <input
-                  type="text"
-                  value={logoUrl}
-                  onChange={(e) => setLogoUrl(e.target.value)}
-                  placeholder="https://... or uploaded asset link"
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-neutral-800 bg-stone-50 dark:bg-neutral-800 text-stone-900 dark:text-white"
-                />
+                <div className="flex items-center gap-2">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-stone-200 bg-stone-50 dark:border-neutral-700 dark:bg-neutral-800">
+                    {logoUrl.trim() ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={logoUrl} alt="Logo preview" className="h-full w-full object-contain p-1" />
+                    ) : (
+                      <span className="text-[9px] font-bold text-stone-400">None</span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={logoUrl}
+                    onChange={(e) => setLogoUrl(e.target.value)}
+                    placeholder="https://... or upload logo"
+                    className="flex-1 px-3 py-2 rounded-xl border border-stone-200 dark:border-neutral-800 bg-stone-50 dark:bg-neutral-800 text-stone-900 dark:text-white"
+                  />
+                  <label className="cursor-pointer rounded-xl border border-dashed border-emerald-500 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap dark:bg-emerald-950/40 dark:text-emerald-300">
+                    <span>{isUploadingLogo ? 'Uploading...' : '📁 Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      disabled={isUploadingLogo}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setIsUploadingLogo(true);
+                        try {
+                          const fd = new FormData();
+                          fd.set('logo', file);
+                          const res = await uploadBrandLogo(fd);
+                          if (res.success && res.url) {
+                            setLogoUrl(res.url);
+                            addToast('success', 'Logo uploaded! Click Save Settings to apply.');
+                          } else {
+                            addToast('error', res.error || 'Logo upload failed.');
+                          }
+                        } finally {
+                          setIsUploadingLogo(false);
+                        }
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           </div>

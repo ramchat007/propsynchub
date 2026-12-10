@@ -19,6 +19,7 @@ import {
   StaysCmsEditor,
   EventsAndZonesEditor,
   DiningAdventuresConnectivityEditor,
+  ImagePreviewField,
 } from './HomepageCmsTabEditors';
 
 interface ResortWebsiteCmsClientProps {
@@ -50,6 +51,7 @@ interface ResortWebsiteSettings {
   address?: unknown;
   google_maps_url?: string;
   whatsapp_number?: string;
+  restaurant_phone?: string;
   check_in_time?: string;
   check_out_time?: string;
   amenities?: string[];
@@ -95,6 +97,8 @@ export default function ResortWebsiteCmsClient({
     settings.whatsapp_number || tenant.contact_phone || '+91 98000 00000'
   );
   const [contactPhone, setContactPhone] = useState(tenant.contact_phone || '+91 98000 00000');
+  const [restaurantPhone, setRestaurantPhone] = useState(settings.restaurant_phone || '');
+  const [logoUrl, setLogoUrl] = useState(tenant.logo_url || '');
   const [contactEmail, setContactEmail] = useState(
     tenant.contact_email || 'concierge@yourresort.com'
   );
@@ -344,6 +348,8 @@ export default function ResortWebsiteCmsClient({
       formData.set('googleMapsUrl', googleMapsUrl);
       formData.set('whatsappNumber', whatsappNumber);
       formData.set('contactPhone', contactPhone);
+      formData.set('restaurantPhone', restaurantPhone);
+      formData.set('logoUrl', logoUrl);
       formData.set('contactEmail', contactEmail);
       formData.set('checkInTime', checkInTime);
       formData.set('checkOutTime', checkOutTime);
@@ -476,6 +482,8 @@ export default function ResortWebsiteCmsClient({
             onUploadImage={uploadAssetFile}
             isUploading={isUploadingPhoto}
             tenant={tenant}
+            logoUrl={logoUrl}
+            onLogoChange={setLogoUrl}
           />
         )}
 
@@ -742,13 +750,26 @@ export default function ResortWebsiteCmsClient({
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-700 uppercase dark:text-neutral-300">
-                    Support Phone Call
+                    Support / Front Desk Phone
                   </label>
                   <input
                     type="text"
                     value={contactPhone}
                     onChange={(e) => setContactPhone(e.target.value)}
                     placeholder="+91 98000 00000"
+                    className="mt-1.5 w-full rounded-xl border border-neutral-300 bg-transparent px-3.5 py-2.5 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 uppercase dark:text-neutral-300">
+                    Restaurant Direct Number (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={restaurantPhone}
+                    onChange={(e) => setRestaurantPhone(e.target.value)}
+                    placeholder="+91 98000 00001 (shown in Contact & Dining)"
                     className="mt-1.5 w-full rounded-xl border border-neutral-300 bg-transparent px-3.5 py-2.5 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
                   />
                 </div>
@@ -775,6 +796,27 @@ export default function ResortWebsiteCmsClient({
                     value={googleMapsUrl}
                     onChange={(e) => setGoogleMapsUrl(e.target.value)}
                     placeholder="https://maps.google.com/?q=..."
+                    className="mt-1.5 w-full rounded-xl border border-neutral-300 bg-transparent px-3.5 py-2.5 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-neutral-700 uppercase dark:text-neutral-300">
+                    Google Maps Embed URL (Optional — auto-embeds from address if blank)
+                  </label>
+                  <input
+                    type="url"
+                    value={cms.contact_section?.map_embed_url || ''}
+                    onChange={(e) =>
+                      setCms((prev) => ({
+                        ...prev,
+                        contact_section: {
+                          ...(prev.contact_section || {}),
+                          map_embed_url: e.target.value,
+                        },
+                      }))
+                    }
+                    placeholder="https://www.google.com/maps/embed?pb=..."
                     className="mt-1.5 w-full rounded-xl border border-neutral-300 bg-transparent px-3.5 py-2.5 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-100"
                   />
                 </div>
@@ -825,18 +867,37 @@ export default function ResortWebsiteCmsClient({
 
             {/* Photo Gallery Manager */}
             <div className="rounded-3xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-neutral-900 dark:text-white">
-                    Resort Photo Gallery (Optional Showcase Section)
+                    Resort Photo Gallery (Frontend Showcase Section)
                   </h2>
                   <p className="mt-1 text-xs text-neutral-500">
-                    Upload and manage high-resolution photos (toggle visibility in Tab 4).
+                    Upload photos below and activate the Gallery section on your public website using the toggle here (or in Tab 1 → Section Visibility Toggles).
                   </p>
                 </div>
-                <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-                  {galleryImages.length} Photos
-                </span>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-50/60 px-3 py-1.5 text-xs font-bold text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cms.section_visibility.gallery)}
+                      onChange={(e) =>
+                        setCms((prev) => ({
+                          ...prev,
+                          section_visibility: {
+                            ...prev.section_visibility,
+                            gallery: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="h-4 w-4 accent-emerald-600"
+                    />
+                    <span>Show Gallery on Website</span>
+                  </label>
+                  <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                    {galleryImages.length} Photos
+                  </span>
+                </div>
               </div>
 
               <div className="mt-6 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-850">
@@ -846,16 +907,18 @@ export default function ResortWebsiteCmsClient({
 
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-2">
-                    <input
-                      type="url"
-                      placeholder="Paste Image URL (https://...) or choose file below"
+                    <ImagePreviewField
                       value={newPhotoUrl}
-                      onChange={(e) => setNewPhotoUrl(e.target.value)}
-                      className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-emerald-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+                      onChange={setNewPhotoUrl}
+                      onUploadFile={(f) => uploadAssetFile(f, setNewPhotoUrl)}
+                      isUploading={isUploadingPhoto}
+                      placeholder="Paste Image URL (https://...) or upload a photo"
+                      uploadLabel="📁 Upload File"
+                      showClear
                     />
                   </div>
 
-                  <div>
+                  <div className="flex items-center">
                     <select
                       value={newPhotoCategory}
                       onChange={(e) => setNewPhotoCategory(e.target.value)}
@@ -879,27 +942,13 @@ export default function ResortWebsiteCmsClient({
                     />
                   </div>
 
-                  <div className="flex gap-2">
-                    <label className="flex-1 cursor-pointer flex items-center justify-center rounded-xl border border-dashed border-neutral-400 bg-white px-3 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-                      <span>{isUploadingPhoto ? 'Uploading...' : '📁 Upload File'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={isUploadingPhoto}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) uploadAssetFile(f, setNewPhotoUrl);
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-
+                  <div>
                     <button
                       type="button"
                       onClick={handleAddGalleryPhoto}
-                      className="rounded-xl bg-neutral-900 px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
+                      className="w-full rounded-xl bg-neutral-900 px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900"
                     >
-                      Add
+                      Add to Gallery
                     </button>
                   </div>
                 </div>

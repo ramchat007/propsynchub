@@ -68,9 +68,22 @@ export function getNeutralDefaultCms(tenant: Tenant): HomepageCmsConfig {
       activities: true,
       reviews: true,
       inquiry_builder: true,
+      contact_section: true,
     },
     category_enrichments: {},
     custom_sections: [],
+    seo: {
+      title: `${resortName} — Direct Resort Booking & Concierge`,
+      description: `Book directly at ${resortName}. View accommodations, amenities, dining, and contact our resort desk.`,
+      keywords: `${resortName}, resort booking, villa stay, weekend getaway`,
+      og_image_url:
+        'https://images.unsplash.com/photo-1582719508461-905c673771fd?auto=format&fit=crop&w=1600&q=80',
+    },
+    contact_section: {
+      eyebrow: 'Visit & Contact',
+      headline: `Reach ${resortName} Directly`,
+      description: 'Speak with our front desk or dining team for bookings, directions, and restaurant reservations.',
+    },
     theme: {
       sahyadri_dark: '#111827',
       sahyadri: primaryColor,
@@ -450,9 +463,23 @@ export function getRaigadTropicalDefaultCms(tenantName = 'Raigad Tropical'): Hom
       activities: false,
       reviews: false,
       inquiry_builder: true,
+      contact_section: true,
     },
     category_enrichments: {},
     custom_sections: [],
+    seo: {
+      title: `${tenantName || 'Raigad Tropical'} — Agro Tourism Resort, Kolad`,
+      description:
+        'Private pool villas, interconnected family rooms, 250-guest destination weddings & corporate retreats in Kolad, Raigad.',
+      keywords: 'Raigad Tropical, Kolad resort, Pali Wakan resort, private pool villa Kolad, destination wedding Raigad',
+      og_image_url:
+        'https://images.unsplash.com/photo-1582719508461-905c673771fd?auto=format&fit=crop&w=1600&q=80',
+    },
+    contact_section: {
+      eyebrow: 'Visit & Direct Desks',
+      headline: `Contact ${tenantName || 'Raigad Tropical'}`,
+      description: 'Reach our Front Desk, Restaurant & Dining team, or open directions on Google Maps.',
+    },
     theme: {
       sahyadri_dark: '#1B4332',
       sahyadri: '#2D6A4F',
@@ -1052,11 +1079,20 @@ export function resolveHomepageCmsConfig(tenant: Tenant): HomepageCmsConfig {
     section_visibility: {
       ...defaults.section_visibility,
       ...(savedCms.section_visibility || {}),
+      contact_section: savedCms.section_visibility?.contact_section ?? true,
     },
     category_enrichments: savedCms.category_enrichments || defaults.category_enrichments,
     custom_sections: Array.isArray(savedCms.custom_sections)
       ? savedCms.custom_sections
       : defaults.custom_sections,
+    seo: {
+      ...defaults.seo,
+      ...(savedCms.seo || {}),
+    },
+    contact_section: {
+      ...defaults.contact_section,
+      ...(savedCms.contact_section || {}),
+    },
     theme: {
       ...defaults.theme,
       ...(savedCms.theme || {}),

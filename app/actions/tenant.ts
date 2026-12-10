@@ -462,7 +462,7 @@ export async function updateResortWebsiteSettings(
     // Fetch existing settings
     const { data: existingTenant, error: fetchError } = await adminDb
       .from('tenants')
-      .select('settings, name, subdomain, custom_domain, contact_phone, contact_email')
+      .select('settings, name, subdomain, custom_domain, contact_phone, contact_email, logo_url')
       .eq('id', tenantId)
       .single();
 
@@ -480,6 +480,12 @@ export async function updateResortWebsiteSettings(
     const googleMapsUrl = formData.get('googleMapsUrl')?.toString() || (existingSettings.google_maps_url as string | undefined);
     const whatsappNumber = formData.get('whatsappNumber')?.toString() || (existingSettings.whatsapp_number as string | undefined);
     const contactPhone = formData.get('contactPhone')?.toString() || existingTenant.contact_phone;
+    const restaurantPhone = formData.has('restaurantPhone')
+      ? formData.get('restaurantPhone')?.toString()?.trim() || ''
+      : (existingSettings.restaurant_phone as string | undefined) || '';
+    const logoUrl = formData.has('logoUrl')
+      ? formData.get('logoUrl')?.toString()?.trim() || null
+      : existingTenant.logo_url;
     const contactEmail = formData.get('contactEmail')?.toString() || existingTenant.contact_email;
     const checkInTime = formData.get('checkInTime')?.toString() || (existingSettings.check_in_time as string | undefined) || '14:00';
     const checkOutTime = formData.get('checkOutTime')?.toString() || (existingSettings.check_out_time as string | undefined) || '11:00';
@@ -523,6 +529,7 @@ export async function updateResortWebsiteSettings(
       google_maps_url: googleMapsUrl,
       whatsapp_number: whatsappNumber,
       contact_phone: contactPhone,
+      restaurant_phone: restaurantPhone || undefined,
       contact_email: contactEmail,
       check_in_time: checkInTime,
       check_out_time: checkOutTime,
@@ -538,6 +545,7 @@ export async function updateResortWebsiteSettings(
         settings: updatedSettings,
         contact_phone: contactPhone,
         contact_email: contactEmail,
+        logo_url: logoUrl,
         updated_at: new Date().toISOString(),
       })
       .eq('id', tenantId);

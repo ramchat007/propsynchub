@@ -640,17 +640,34 @@ export function ClassicBoutiqueTemplate({
       )}
 
       {/* Contact & Footer */}
+      {cms.section_visibility.contact_section !== false && (
       <section id="contact" className="border-t border-stone-200/80 bg-white py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 grid grid-cols-1 gap-10 lg:grid-cols-2 lg:items-center">
           <div className="space-y-4">
             <span style={{ color: primaryColor }} className="text-xs font-bold tracking-widest uppercase">
-              Plan Your Arrival
+              {cms.contact_section?.eyebrow || 'Plan Your Arrival'}
             </span>
             <h2 className="font-editorial text-3xl font-extrabold text-stone-900">
-              Visit {cms.brand.display_name}
+              {cms.contact_section?.headline || `Visit ${cms.brand.display_name}`}
             </h2>
             <p className="text-xs text-stone-600">📍 {address}</p>
-            <p className="text-xs text-stone-600">📞 {contactPhone}</p>
+            <p className="text-xs text-stone-600">
+              📞 Front Desk:{' '}
+              <a href={`tel:${contactPhone.replace(/\D/g, '')}`} className="font-bold hover:underline">
+                {contactPhone}
+              </a>
+            </p>
+            {Boolean(rawSettings.restaurant_phone) && (
+              <p className="text-xs text-stone-600">
+                🍽️ Restaurant Direct:{' '}
+                <a
+                  href={`tel:${String(rawSettings.restaurant_phone).replace(/\D/g, '')}`}
+                  className="font-bold hover:underline"
+                >
+                  {String(rawSettings.restaurant_phone)}
+                </a>
+              </p>
+            )}
             <p className="text-xs text-stone-600">✉️ {contactEmail}</p>
             <div className="pt-2 flex flex-wrap gap-3">
               <a
@@ -672,22 +689,36 @@ export function ClassicBoutiqueTemplate({
               </Link>
             </div>
           </div>
-          <div className="rounded-3xl border border-stone-200 bg-stone-50 p-6 text-center">
-            <p className="text-xs font-bold text-stone-700">{address}</p>
-            <a
-              href={
-                (rawSettings.google_maps_url as string) ||
-                'https://maps.google.com/?q=Maharashtra,India'
+          <div className="overflow-hidden rounded-3xl border border-stone-200 bg-stone-50">
+            <iframe
+              title={`${cms.brand.display_name} Location Map`}
+              src={
+                cms.contact_section?.map_embed_url?.trim() ||
+                `https://maps.google.com/maps?q=${encodeURIComponent(
+                  `${cms.brand.display_name}, ${address}`
+                )}&t=&z=14&ie=UTF8&iwloc=&output=embed`
               }
-              target="_blank"
-              rel="noreferrer"
-              className="mt-3 inline-block text-xs font-bold text-emerald-700 hover:underline"
-            >
-              Open in Google Maps App ↗
-            </a>
+              loading="lazy"
+              className="h-64 w-full border-0"
+            />
+            <div className="p-4 flex items-center justify-between gap-3 text-xs">
+              <p className="font-bold text-stone-700 truncate">{address}</p>
+              <a
+                href={
+                  (rawSettings.google_maps_url as string) ||
+                  `https://maps.google.com/?q=${encodeURIComponent(`${cms.brand.display_name}, ${address}`)}`
+                }
+                target="_blank"
+                rel="noreferrer"
+                className="shrink-0 font-bold text-emerald-700 hover:underline"
+              >
+                Open in Google Maps ↗
+              </a>
+            </div>
           </div>
         </div>
       </section>
+      )}
 
       <footer className="border-t border-stone-200 bg-stone-100 py-8 text-center text-xs text-stone-500">
         <p>{cms.footer.copyright_text}</p>

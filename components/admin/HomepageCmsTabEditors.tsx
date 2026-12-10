@@ -38,6 +38,8 @@ interface StaysEditorProps extends EditorProps {
 
 interface TemplateBrandEditorProps extends EditorProps {
   tenant: Tenant;
+  logoUrl?: string;
+  onLogoChange?: (url: string) => void;
 }
 
 const inputCls =
@@ -46,6 +48,91 @@ const labelCls =
   'block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400';
 const cardCls =
   'rounded-3xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-neutral-900 sm:p-8 space-y-5';
+
+/**
+ * Shared image URL + upload + live thumbnail preview field used across all CMS and Settings forms.
+ */
+export function ImagePreviewField({
+  label,
+  value,
+  onChange,
+  onUploadFile,
+  isUploading = false,
+  placeholder = 'https://...',
+  uploadLabel = '📁 Upload',
+  fallbackPreviewUrl,
+  showClear = false,
+  accept = 'image/*',
+  previewContain = false,
+}: {
+  label?: string;
+  value: string;
+  onChange: (next: string) => void;
+  onUploadFile?: (file: File) => void;
+  isUploading?: boolean;
+  placeholder?: string;
+  uploadLabel?: string;
+  fallbackPreviewUrl?: string;
+  showClear?: boolean;
+  accept?: string;
+  previewContain?: boolean;
+}) {
+  const previewSrc = value.trim() || fallbackPreviewUrl || '';
+  return (
+    <div>
+      {label && <label className={labelCls}>{label}</label>}
+      <div className="mt-1.5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <div className="flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800">
+          {previewSrc ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={previewSrc}
+              alt={label || 'Image preview'}
+              className={`h-full w-full ${previewContain ? 'object-contain p-1' : 'object-cover'}`}
+            />
+          ) : (
+            <span className="text-[10px] font-bold text-neutral-400">No Image</span>
+          )}
+        </div>
+        <input
+          type="url"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className={`${inputCls} mt-0 flex-1`}
+        />
+        {(onUploadFile || (showClear && value)) && (
+          <div className="flex items-center gap-2 shrink-0">
+            {onUploadFile && (
+              <label className="cursor-pointer rounded-xl border border-dashed border-neutral-400 bg-white px-3.5 py-2 text-center text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800">
+                <span>{isUploading ? 'Uploading...' : uploadLabel}</span>
+                <input
+                  type="file"
+                  accept={accept}
+                  disabled={isUploading}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onUploadFile(f);
+                  }}
+                />
+              </label>
+            )}
+            {showClear && value && (
+              <button
+                type="button"
+                onClick={() => onChange('')}
+                className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const VISIBILITY_LABELS: Array<{ key: keyof CmsSectionVisibility; label: string; desc: string }> = [
   { key: 'intent_router', label: 'Hero Intent Router Bar', desc: '4 quick planning cards inside Hero' },
@@ -59,7 +146,8 @@ const VISIBILITY_LABELS: Array<{ key: keyof CmsSectionVisibility; label: string;
   { key: 'gallery', label: 'Photo Gallery Grid', desc: 'Filterable resort photo gallery' },
   { key: 'activities', label: 'Bookable Activities Grid', desc: 'Live activities from Experiences CRUD' },
   { key: 'reviews', label: 'Verified Guest Reviews', desc: 'Guest testimonials section' },
-  { key: 'inquiry_builder', label: 'Embedded Inquiry Builder', desc: '3-step WhatsApp builder on homepage' },
+  { key: 'inquiry_builder', label: 'Embedded Inquiry Builder', desc: 'Smart WhatsApp builder on homepage' },
+  { key: 'contact_section', label: 'Contact, Restaurant & Map', desc: 'Dedicated address, phone, dining desk & map' },
 ];
 
 export function BrandHeroTrustEditor({
@@ -68,6 +156,8 @@ export function BrandHeroTrustEditor({
   onUploadImage,
   isUploading,
   tenant,
+  logoUrl = '',
+  onLogoChange,
 }: TemplateBrandEditorProps) {
   function handleSelectTemplate(templateId: HomepageTemplateId, applyRecommendedVisibility = false) {
     setCms((prev) => {
@@ -323,8 +413,27 @@ export function BrandHeroTrustEditor({
       {/* Navbar & Brand Header */}
       <div className={cardCls}>
         <h2 className="text-base font-bold text-neutral-900 dark:text-white">
-          Sticky Navbar &amp; Brand Header
+          Sticky Navbar, Resort Logo &amp; Brand Header
         </h2>
+
+        {/* Resort Logo Upload */}
+        {onLogoChange && (
+          <div className="rounded-2xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-800/40">
+            <ImagePreviewField
+              label="Resort Logo (Navbar & Browser Favicon)"
+              value={logoUrl}
+              onChange={onLogoChange}
+              onUploadFile={(f) => onUploadImage(f, onLogoChange)}
+              isUploading={isUploading}
+              placeholder="Paste logo image URL or upload PNG / SVG / WEBP..."
+              uploadLabel="📁 Upload Logo"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              showClear
+              previewContain
+            />
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className={labelCls}>Brand Display Name</label>
@@ -415,6 +524,90 @@ export function BrandHeroTrustEditor({
         </div>
       </div>
 
+      {/* SEO & Search Engine Metadata */}
+      <div className={cardCls}>
+        <div>
+          <h2 className="text-base font-bold text-neutral-900 dark:text-white">
+            SEO &amp; Browser Tab Metadata
+          </h2>
+          <p className="mt-0.5 text-xs text-neutral-500">
+            Replaces generic platform titles in browser tabs, Google Search results, and WhatsApp link previews.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Page Title (&lt;title&gt;)</label>
+            <input
+              type="text"
+              value={cms.seo?.title || ''}
+              onChange={(e) =>
+                setCms((prev) => ({
+                  ...prev,
+                  seo: { ...(prev.seo || {}), title: e.target.value },
+                }))
+              }
+              placeholder={`${cms.brand.display_name} — ${cms.brand.location_subtitle}`}
+              className={inputCls}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Meta Description (Google &amp; WhatsApp Preview)</label>
+            <textarea
+              rows={2}
+              value={cms.seo?.description || ''}
+              onChange={(e) =>
+                setCms((prev) => ({
+                  ...prev,
+                  seo: { ...(prev.seo || {}), description: e.target.value },
+                }))
+              }
+              placeholder="Describe your resort stays, location, and highlights in 140–160 characters..."
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>SEO Keywords (Comma-Separated)</label>
+            <input
+              type="text"
+              value={cms.seo?.keywords || ''}
+              onChange={(e) =>
+                setCms((prev) => ({
+                  ...prev,
+                  seo: { ...(prev.seo || {}), keywords: e.target.value },
+                }))
+              }
+              placeholder="resort, private pool villa, weekend getaway"
+              className={inputCls}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <ImagePreviewField
+              label="Social Share OG Image URL"
+              value={cms.seo?.og_image_url || ''}
+              fallbackPreviewUrl={cms.hero.background_image_url}
+              onChange={(val) =>
+                setCms((prev) => ({
+                  ...prev,
+                  seo: { ...(prev.seo || {}), og_image_url: val },
+                }))
+              }
+              onUploadFile={(f) =>
+                onUploadImage(f, (url) =>
+                  setCms((prev) => ({
+                    ...prev,
+                    seo: { ...(prev.seo || {}), og_image_url: url },
+                  }))
+                )
+              }
+              isUploading={isUploading}
+              placeholder="https://... (defaults to Hero background)"
+              uploadLabel="📁 Upload OG Image"
+            />
+          </div>
+        </div>
+      </div>
+
       {/* Hero Section */}
       <div className={cardCls}>
         <h2 className="text-base font-bold text-neutral-900 dark:text-white">
@@ -455,40 +648,26 @@ export function BrandHeroTrustEditor({
             />
           </div>
           <div className="sm:col-span-2">
-            <label className={labelCls}>Hero Background Image URL</label>
-            <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-              <input
-                type="url"
-                value={cms.hero.background_image_url}
-                onChange={(e) =>
+            <ImagePreviewField
+              label="Hero Background Image URL"
+              value={cms.hero.background_image_url}
+              onChange={(val) =>
+                setCms((prev) => ({
+                  ...prev,
+                  hero: { ...prev.hero, background_image_url: val },
+                }))
+              }
+              onUploadFile={(f) =>
+                onUploadImage(f, (url) =>
                   setCms((prev) => ({
                     ...prev,
-                    hero: { ...prev.hero, background_image_url: e.target.value },
+                    hero: { ...prev.hero, background_image_url: url },
                   }))
-                }
-                className={`${inputCls} mt-0 flex-1`}
-              />
-              <label className="cursor-pointer rounded-xl border border-dashed border-neutral-400 px-4 py-2 text-center text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-neutral-600 dark:text-neutral-200 dark:hover:bg-neutral-800">
-                {isUploading ? 'Uploading...' : '📁 Upload Hero Photo'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={isUploading}
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      onUploadImage(f, (url) =>
-                        setCms((prev) => ({
-                          ...prev,
-                          hero: { ...prev.hero, background_image_url: url },
-                        }))
-                      );
-                    }
-                  }}
-                />
-              </label>
-            </div>
+                )
+              }
+              isUploading={isUploading}
+              uploadLabel="📁 Upload Hero Photo"
+            />
           </div>
         </div>
 
@@ -701,29 +880,16 @@ export function BrandHeroTrustEditor({
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className={labelCls}>Image URL (Optional)</label>
-                    <div className="mt-1 flex gap-2">
-                      <input
-                        type="url"
-                        value={sec.image_url || ''}
-                        onChange={(e) => updateCustomSection(idx, { image_url: e.target.value })}
-                        className={`${inputCls} mt-0 flex-1`}
-                      />
-                      <label className="cursor-pointer rounded-xl border border-dashed border-neutral-400 px-3 py-2 text-xs font-semibold">
-                        {isUploading ? '...' : '📁 Upload'}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          disabled={isUploading}
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f)
-                              onUploadImage(f, (url) => updateCustomSection(idx, { image_url: url }));
-                          }}
-                        />
-                      </label>
-                    </div>
+                    <ImagePreviewField
+                      label="Image URL (Optional)"
+                      value={sec.image_url || ''}
+                      onChange={(val) => updateCustomSection(idx, { image_url: val })}
+                      onUploadFile={(f) =>
+                        onUploadImage(f, (url) => updateCustomSection(idx, { image_url: url }))
+                      }
+                      isUploading={isUploading}
+                      showClear
+                    />
                   </div>
                   <div>
                     <label className={labelCls}>Highlights / Tags (Comma Separated)</label>
@@ -1077,35 +1243,22 @@ export function StaysCmsEditor({
                       />
                     </div>
                     <div className="sm:col-span-3">
-                      <label className={labelCls}>Custom Photo Override URL (Optional)</label>
-                      <div className="mt-1 flex gap-2">
-                        <input
-                          type="url"
-                          value={enrich?.custom_image_url || ''}
-                          onChange={(e) =>
-                            updateCategoryEnrichment(cat.id, { custom_image_url: e.target.value })
-                          }
-                          placeholder="Leave blank to use room photo from /inventory"
-                          className={`${inputCls} mt-0 flex-1`}
-                        />
-                        <label className="cursor-pointer rounded-xl border border-dashed border-neutral-400 px-3 py-2 text-xs font-semibold">
-                          {isUploading ? '...' : '📁 Upload'}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={isUploading}
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) {
-                                onUploadImage(f, (url) =>
-                                  updateCategoryEnrichment(cat.id, { custom_image_url: url })
-                                );
-                              }
-                            }}
-                          />
-                        </label>
-                      </div>
+                      <ImagePreviewField
+                        label="Custom Photo Override URL (Optional)"
+                        value={enrich?.custom_image_url || ''}
+                        fallbackPreviewUrl={matchedRooms.find((r) => r.images?.[0])?.images[0]}
+                        onChange={(val) =>
+                          updateCategoryEnrichment(cat.id, { custom_image_url: val })
+                        }
+                        onUploadFile={(f) =>
+                          onUploadImage(f, (url) =>
+                            updateCategoryEnrichment(cat.id, { custom_image_url: url })
+                          )
+                        }
+                        isUploading={isUploading}
+                        placeholder="Leave blank to use room photo from /inventory"
+                        showClear
+                      />
                     </div>
                   </div>
                 </div>
@@ -1272,28 +1425,15 @@ export function StaysCmsEditor({
                   />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className={labelCls}>Photo URL</label>
-                  <div className="mt-1 flex gap-2">
-                    <input
-                      type="url"
-                      value={wing.image_url}
-                      onChange={(e) => updateWing(idx, { image_url: e.target.value })}
-                      className={`${inputCls} mt-0 flex-1`}
-                    />
-                    <label className="cursor-pointer rounded-xl border border-dashed border-neutral-400 px-3 py-2 text-xs font-semibold">
-                      {isUploading ? '...' : '📁 Upload'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={isUploading}
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) onUploadImage(f, (url) => updateWing(idx, { image_url: url }));
-                        }}
-                      />
-                    </label>
-                  </div>
+                  <ImagePreviewField
+                    label="Photo URL"
+                    value={wing.image_url}
+                    onChange={(val) => updateWing(idx, { image_url: val })}
+                    onUploadFile={(f) =>
+                      onUploadImage(f, (url) => updateWing(idx, { image_url: url }))
+                    }
+                    isUploading={isUploading}
+                  />
                 </div>
               </div>
 
@@ -1634,28 +1774,16 @@ export function EventsAndZonesEditor({ cms, setCms, onUploadImage, isUploading }
               />
             </div>
             <div className="sm:col-span-2">
-              <label className={labelCls}>Showcase Image URL</label>
-              <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="url"
-                  value={tab.image_url}
-                  onChange={(e) => updateTab(idx, { image_url: e.target.value })}
-                  className={`${inputCls} mt-0 flex-1`}
-                />
-                <label className="cursor-pointer rounded-xl border border-dashed border-neutral-400 px-4 py-2 text-center text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-neutral-600 dark:text-neutral-200">
-                  {isUploading ? 'Uploading...' : '📁 Upload Photo'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={isUploading}
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) onUploadImage(f, (url) => updateTab(idx, { image_url: url }));
-                    }}
-                  />
-                </label>
-              </div>
+              <ImagePreviewField
+                label="Showcase Image URL"
+                value={tab.image_url}
+                onChange={(val) => updateTab(idx, { image_url: val })}
+                onUploadFile={(f) =>
+                  onUploadImage(f, (url) => updateTab(idx, { image_url: url }))
+                }
+                isUploading={isUploading}
+                uploadLabel="📁 Upload Photo"
+              />
             </div>
           </div>
 
@@ -1993,46 +2121,32 @@ export function DiningAdventuresConnectivityEditor({
             />
           </div>
           <div className="sm:col-span-2">
-            <label className={labelCls}>Restaurant Showcase Image URL</label>
-            <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-              <input
-                type="url"
-                value={cms.experiences_section.lakefront_image_url}
-                onChange={(e) =>
+            <ImagePreviewField
+              label="Restaurant Showcase Image URL"
+              value={cms.experiences_section.lakefront_image_url}
+              onChange={(val) =>
+                setCms((prev) => ({
+                  ...prev,
+                  experiences_section: {
+                    ...prev.experiences_section,
+                    lakefront_image_url: val,
+                  },
+                }))
+              }
+              onUploadFile={(f) =>
+                onUploadImage(f, (url) =>
                   setCms((prev) => ({
                     ...prev,
                     experiences_section: {
                       ...prev.experiences_section,
-                      lakefront_image_url: e.target.value,
+                      lakefront_image_url: url,
                     },
                   }))
-                }
-                className={`${inputCls} mt-0 flex-1`}
-              />
-              <label className="cursor-pointer rounded-xl border border-dashed border-neutral-400 px-4 py-2 text-center text-xs font-semibold">
-                {isUploading ? 'Uploading...' : '📁 Upload Photo'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={isUploading}
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      onUploadImage(f, (url) =>
-                        setCms((prev) => ({
-                          ...prev,
-                          experiences_section: {
-                            ...prev.experiences_section,
-                            lakefront_image_url: url,
-                          },
-                        }))
-                      );
-                    }
-                  }}
-                />
-              </label>
-            </div>
+                )
+              }
+              isUploading={isUploading}
+              uploadLabel="📁 Upload Photo"
+            />
           </div>
         </div>
 

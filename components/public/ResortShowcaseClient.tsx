@@ -17,6 +17,7 @@ import {
   resolveHomepageCmsConfig,
   buildInventoryBackedStayWings,
 } from '@/lib/homepage-cms-defaults';
+import { formatAddress } from '@/lib/utils';
 import {
   ClassicBoutiqueTemplate,
   CustomCmsSectionsRenderer,
@@ -177,8 +178,23 @@ export default function ResortShowcaseClient({
   const contactPhone =
     (rawSettings.contact_phone as string) || tenant.contact_phone || '+919800000000';
   const cleanPhone = contactPhone.replace(/\D/g, '') || '919800000000';
+  const restaurantPhone = (rawSettings.restaurant_phone as string) || '';
+  const cleanRestaurantPhone = restaurantPhone.replace(/\D/g, '');
   const contactEmail =
     (rawSettings.contact_email as string) || tenant.contact_email || 'stay@resort.com';
+  const resortAddress =
+    cms.footer.address_line ||
+    formatAddress(rawSettings.address, 'Resort Address, India');
+  const googleMapsUrl =
+    (rawSettings.google_maps_url as string) ||
+    `https://maps.google.com/?q=${encodeURIComponent(`${cms.brand.display_name}, ${resortAddress}`)}`;
+  const mapEmbedUrl =
+    cms.contact_section?.map_embed_url?.trim() ||
+    `https://maps.google.com/maps?q=${encodeURIComponent(
+      `${cms.brand.display_name}, ${resortAddress}`
+    )}&t=&z=14&ie=UTF8&iwloc=&output=embed`;
+  const checkInTime = (rawSettings.check_in_time as string) || '14:00';
+  const checkOutTime = (rawSettings.check_out_time as string) || '11:00';
   const galleryImages = Array.isArray(rawSettings.gallery_images)
     ? (rawSettings.gallery_images as Array<{ id: string; url: string; caption: string; category?: string }>)
     : [];
@@ -1517,6 +1533,171 @@ export default function ResortShowcaseClient({
           externalPreset={inquiryPreset}
           onCallbackLogged={handleCallbackLogged}
         />
+      )}
+
+      {/* ===================================================================== */}
+      {/* 9. DEDICATED CONTACT, RESTAURANT DIRECT LINE & LOCATION MAP SECTION   */}
+      {/* ===================================================================== */}
+      {vis.contact_section !== false && (
+        <section id="contact" className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-10">
+            <span
+              className="inline-block text-xs font-bold uppercase tracking-[0.2em] mb-2"
+              style={{ color: terracotta }}
+            >
+              {cms.contact_section?.eyebrow || 'Visit & Contact'}
+            </span>
+            <h2 className="font-editorial text-3xl sm:text-4xl font-bold" style={{ color: sahyadri_dark }}>
+              {cms.contact_section?.headline || `Contact ${cms.brand.display_name}`}
+            </h2>
+            <p className="text-gray-700 text-sm sm:text-base mt-2">
+              {cms.contact_section?.description ||
+                'Reach our front desk, dining team, or get turn-by-turn directions to the property.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+            {/* Contact Cards */}
+            <div
+              className="lg:col-span-5 bg-white rounded-3xl p-6 sm:p-8 shadow-md border flex flex-col justify-between space-y-6"
+              style={{ borderColor: `${sahyadri}26` }}
+            >
+              <div className="space-y-5">
+                <div className="flex items-start gap-3.5">
+                  <span
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-base"
+                    style={{ backgroundColor: '#D8F3DC', color: sahyadri_dark }}
+                  >
+                    📍
+                  </span>
+                  <div>
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                      Property Address
+                    </span>
+                    <p className="text-sm font-semibold text-gray-800 mt-0.5 leading-relaxed">
+                      {resortAddress}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3.5">
+                  <span
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-base"
+                    style={{ backgroundColor: '#D8F3DC', color: sahyadri_dark }}
+                  >
+                    📞
+                  </span>
+                  <div>
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                      Front Desk &amp; Stay Reservations
+                    </span>
+                    <a
+                      href={`tel:${cleanPhone}`}
+                      className="text-sm font-extrabold hover:underline mt-0.5 inline-block"
+                      style={{ color: sahyadri_dark }}
+                    >
+                      {contactPhone}
+                    </a>
+                  </div>
+                </div>
+
+                {restaurantPhone.trim() && (
+                  <div className="flex items-start gap-3.5">
+                    <span
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-base"
+                      style={{ backgroundColor: '#F4E4DE', color: terracotta }}
+                    >
+                      🍽️
+                    </span>
+                    <div>
+                      <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                        Restaurant &amp; Dining Direct Desk
+                      </span>
+                      <a
+                        href={`tel:${cleanRestaurantPhone || restaurantPhone}`}
+                        className="text-sm font-extrabold hover:underline mt-0.5 inline-block"
+                        style={{ color: terracotta }}
+                      >
+                        {restaurantPhone}
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-start gap-3.5">
+                  <span
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-base"
+                    style={{ backgroundColor: '#CCFBF1', color: lagoon }}
+                  >
+                    ✉️
+                  </span>
+                  <div>
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                      Concierge Email &amp; Timings
+                    </span>
+                    <a
+                      href={`mailto:${contactEmail}`}
+                      className="text-sm font-bold text-gray-800 hover:underline mt-0.5 inline-block"
+                    >
+                      {contactEmail}
+                    </a>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Check-In: {checkInTime} • Check-Out: {checkOutTime}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-gray-100 flex flex-wrap gap-3">
+                <a
+                  href={`tel:${cleanPhone}`}
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-xs hover:brightness-110"
+                  style={{ backgroundColor: sahyadri_dark }}
+                >
+                  Call Resort Desk
+                </a>
+                <a
+                  href={googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-xs font-bold hover:bg-stone-50"
+                  style={{ borderColor: `${sahyadri}33`, color: sahyadri_dark }}
+                >
+                  Get Directions ↗
+                </a>
+              </div>
+            </div>
+
+            {/* Interactive Map */}
+            <div
+              className="lg:col-span-7 bg-white rounded-3xl overflow-hidden shadow-md border flex flex-col min-h-[340px]"
+              style={{ borderColor: `${sahyadri}26` }}
+            >
+              <iframe
+                title={`${cms.brand.display_name} Location Map`}
+                src={mapEmbedUrl}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="w-full flex-1 min-h-[290px] border-0"
+              />
+              <div
+                className="px-5 py-3 flex items-center justify-between text-xs border-t"
+                style={{ backgroundColor: sand, borderColor: `${sahyadri}1A` }}
+              >
+                <span className="font-semibold text-gray-700 truncate pr-4">{resortAddress}</span>
+                <a
+                  href={googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="shrink-0 font-bold hover:underline"
+                  style={{ color: terracotta }}
+                >
+                  Open in Google Maps ↗
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* ===================================================================== */}

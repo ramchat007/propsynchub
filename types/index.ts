@@ -46,6 +46,7 @@ export interface CmsSectionVisibility {
   activities: boolean;
   reviews: boolean;
   inquiry_builder: boolean;
+  contact_section?: boolean;
 }
 
 export interface CmsCategoryEnrichment {
@@ -182,6 +183,18 @@ export interface HomepageCmsConfig {
   section_visibility: CmsSectionVisibility;
   category_enrichments: Record<string, CmsCategoryEnrichment>;
   custom_sections: CmsCustomSection[];
+  seo?: {
+    title?: string;
+    description?: string;
+    keywords?: string;
+    og_image_url?: string;
+  };
+  contact_section?: {
+    eyebrow?: string;
+    headline?: string;
+    description?: string;
+    map_embed_url?: string;
+  };
   theme: {
     sahyadri_dark: string;
     sahyadri: string;
@@ -293,6 +306,7 @@ export interface TenantSettings {
   admin_emails?: string[];
   module_entitlements?: ModuleEntitlements;
   homepage_cms?: HomepageCmsConfig;
+  restaurant_phone?: string;
   [key: string]: unknown;
 }
 
